@@ -74,8 +74,8 @@ describe("mediaTypeLabel", () => {
   })
 
   it.each([
-    ["STREAM", "Stream only"],
-    ["TRANSCRIPT", "Transcript only"],
+    ["STREAM", "STREAM"],
+    ["TRANSCRIPT", "TRANSCRIPT"],
     ["AUDIO", "AUDIO"],
   ])("names a %s row %s in the All view", (mediaType, label) => {
     expect(mediaTypeLabel(ALL_SCOPE, { media_type: mediaType, status: "COMPLETE" })).toBe(label)

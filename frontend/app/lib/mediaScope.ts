@@ -56,7 +56,7 @@ export function mediaTypeLabel(
   row: { media_type: string; status?: string },
 ): string {
   if (scope === TRANSCRIPTS_SCOPE) return TRANSCRIPT_ORIGIN_LABELS[transcriptOrigin(row)]
-  return NO_FILE_TYPE_LABELS[row.media_type] ?? row.media_type
+  return row.media_type
 }
 
 /** The Transcripts view mixes in deleted media, which, as in the Library, isn't rated. */
