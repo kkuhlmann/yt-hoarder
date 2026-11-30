@@ -14,6 +14,7 @@ import { ShareDialog } from "@/app/_components/ShareDialog"
 import { TagsDialog } from "@/app/_components/TagsDialog"
 import type { MediaActions } from "@/app/_hooks/useMediaActions"
 import type { Download, TagInfo } from "@/app/types/DownloadsOptions"
+import { NO_FILE_TYPE_LABELS, isNoFileType } from "@/app/lib/mediaScope"
 
 export type MediaDialogKind =
   | "delete"
@@ -82,7 +83,7 @@ export function MediaActionDialogs({
 }: MediaActionDialogsProps) {
   const { kind, focusItem, keepTranscripts, setKeepTranscripts, close } = dialogs
   if (!focusItem) return null
-  const transcriptOnly = focusItem.media_type === "TRANSCRIPT"
+  const noFile = isNoFileType(focusItem.media_type)
 
   return (
     <>
@@ -112,8 +113,8 @@ export function MediaActionDialogs({
                   valueClassName: "text-text-primary truncate",
                 },
                 { label: "Channel:", value: focusItem.channel },
-                { label: "Type:", value: focusItem.media_type },
-                ...(transcriptOnly
+                { label: "Type:", value: NO_FILE_TYPE_LABELS[focusItem.media_type] ?? focusItem.media_type },
+                ...(noFile
                   ? []
                   : [
                       {
@@ -125,8 +126,9 @@ export function MediaActionDialogs({
               ]}
             />
           </div>
-          {/* The transcript is all a transcript-only item is; the server drops it too. */}
-          {!transcriptOnly && (
+          {/* The transcript is all a transcript-only item is, and the server drops it too;
+              a stream-only item has none. */}
+          {!noFile && (
             <KeepTranscriptsCheckbox
               id="keep-transcripts"
               checked={keepTranscripts}

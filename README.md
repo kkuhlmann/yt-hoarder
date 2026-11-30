@@ -53,6 +53,7 @@ Everything runs on your own hardware under Docker, with no external accounts and
 | **Built-in player** | Video and audio resume where you left off, keep playing in a bar along the bottom while you browse, and preview thumbnails as you scrub. |
 | **Mobile** | Built for phones as well as desktop, with touch drag-and-drop and native fullscreen and picture-in-picture on iOS. |
 | **Offline mode** | Save audio and video to your phone and play it with no connection ([needs HTTPS](#offline-mode)). |
+| **Stream only** | Keep a video, playlist or channel in your library to watch through YouTube, without downloading it ([Stream-only items](#stream-only-items)). |
 | **Clipping** | Cut frame-accurate clips on an interactive waveform, or straight from YouTube for items you never downloaded. |
 | **70+ themes** | From retro terminal to modern light and dark, with an optional audio visualizer on desktop that follows them. |
 
@@ -124,7 +125,8 @@ address and token filled in. Full details in
 
 Send the YouTube page you're on to YT-Hoarder from the browser toolbar:
 
-- **Download** the video, or the whole playlist it's playing in, as video, audio or transcript only.
+- **Download** the video, or the whole playlist it's playing in, as video, audio, transcript only or
+  stream only.
 - **Subscribe** to the channel or playlist.
 
 One extension covers Chrome and Firefox. It signs in with a **browser-extension access token**,
@@ -214,9 +216,9 @@ To configure the Compose files by hand instead of running `setup.sh`, see
 
 | Tab | Purpose |
 |-----|---------|
-| **Downloads** | Browse the library, play media, search transcripts, create clips, rate and tag; sort by plays or filter to what you've never played; pick which table columns to show; switch to grid view and group into folders by channel, tag, download or upload date, or the day you watched it. The **Transcripts** view lists everything with a transcript, including transcript-only items |
+| **Library** | Browse the library, play media, search transcripts, create clips, rate and tag; sort by plays or filter to what you've never played; pick which table columns to show; switch to grid view and group into folders by channel, tag, download or upload date, or the day you watched it. A picker at the top switches views: **All** (the default) lists everything you've kept, **Downloads** only downloaded audio and video, **Stream only** only [stream-only items](#stream-only-items), and **Transcripts** everything with a transcript, including transcript-only items |
 | **Subscriptions** | Add and edit channel and playlist subscriptions and their filters |
-| **Clips** | Manage clips created from your media, including those cut straight from YouTube for transcript-only items |
+| **Clips** | Manage clips created from your media, including those cut straight from YouTube for transcript-only and stream-only items |
 | **Playlists** | Create and order playlists, play them through, and create clips from any track |
 | **Tasks** | Monitor active downloads and transcription jobs. A submitted URL appears as **Resolving**, then **Queued** with the real title. Unreleased videos (live streams, upcoming premieres, post-live processing) appear as **Not Released**; subscriptions retry them automatically, one-off downloads must be re-added once the video airs. A task awaiting an automatic retry shows what failed and when it will retry (`HTTP 403 (3/20): Retries in 4m`) |
 | **Stats** | Your listening (see [Play history](#play-history)), storage on disk and transcripts' space in the database (text vs embeddings, by channel), download trends, transcription coverage, and engagement metrics |
@@ -224,12 +226,13 @@ To configure the Compose files by hand instead of running `setup.sh`, see
 
 ### Download options
 
-The toggles beside the URL box on the **Downloads** tab. They apply to that submission only.
+The choices beside the URL box on the **Library** tab. They apply to that submission only.
 
 | Option | What it does |
 |---|---|
-| **Transcript Only** | Keeps only the transcript, for searching: from YouTube's captions, or if a video has none, from Whisper run on a temporary audio download that is deleted afterwards. Nothing goes in your library or counts toward your storage limit. Hides the options below that it makes irrelevant. See [Transcripts](#transcripts). |
-| **Audio Only** | Downloads audio instead of video, saved as m4a to the audio path. Also switches the quality selector to bitrate tiers. |
+| **Video** / **Audio** | Downloads the video, or only its audio, saved as m4a to the audio path. Audio switches the quality selector to bitrate tiers. |
+| **Transcript only** | Keeps only the transcript, for searching: from YouTube's captions, or if a video has none, from Whisper run on a temporary audio download that is deleted afterwards. It doesn't count toward your storage limit. Hides the options below that it makes irrelevant. See [Transcripts](#transcripts). |
+| **Stream only** | Downloads nothing and indexes nothing: the video joins your library with its title, channel and thumbnail, and plays through YouTube. It doesn't count toward your storage limit. See [Stream-only items](#stream-only-items). |
 | **Playlist** | Treats the URL as a playlist and expands it into one download per video. Off, a `watch?v=…&list=…` URL downloads only the single video it points at. |
 | **Overwrite** | Re-downloads a URL already in your library, replacing the existing copy and its transcript. Off, an already-downloaded URL is skipped. |
 | **Transcript** | Makes the item searchable by spoken content. Uses the video's English YouTube captions (manual or auto-generated) when they can be fetched, and transcribes it with Whisper after it downloads otherwise — a caption fetch that fails never fails the download. |
@@ -239,10 +242,10 @@ The toggles beside the URL box on the **Downloads** tab. They apply to that subm
 ### Subscription options
 
 Set per subscription when you add it, and editable afterwards. Subscriptions carry the same
-**Transcript Only**, **Audio Only**, **Overwrite**, **Transcript**, and **Quality** options as above,
-applied to every video they download, plus filters deciding *which* videos qualify. Transcript Only
-is fixed once the subscription exists — to switch a channel between indexing and downloading, add a
-second subscription.
+**Video** / **Audio** / **Transcript only** / **Stream only** choice and the **Overwrite**,
+**Transcript**, and **Quality** options as above, applied to every video they find, plus filters
+deciding *which* videos qualify. Transcript only and Stream only are fixed once the subscription
+exists — to switch a channel between them and downloading, add a second subscription.
 
 | Option | What it does |
 |---|---|
@@ -262,7 +265,7 @@ subscription downloads. Only the subscription's owner, or an admin, sees the but
 
 ### Searching
 
-The Downloads tab has two search boxes.
+The Library tab has two search boxes.
 
 - **Search downloads** matches channel and title. Combine terms with `&&` (both) and `||` (either):
   `lofi && mix` needs both words, `cats || dogs` either one. `&&` binds tighter, so `a && b || c`
@@ -297,13 +300,14 @@ on the day you last played it, without a listening time.
 - **Watch with the transcript.** The **Transcript** button on any media page shows it beside the
   player (below it on a phone). The playing line is highlighted, clicking a line jumps there, and the
   search box filters to matching lines. Media without one offers **Generate transcript**.
-- **The Transcripts view**, picked at the top of the Downloads tab, lists everything you can search:
+- **The Transcripts view**, picked at the top of the Library tab, lists everything you can search:
   transcript-only items, library media with a transcript, and deleted media whose transcript you
-  kept. It has the Library's grid, folders and bulk actions.
+  kept. It has the other views' grid, folders and bulk actions.
 - **Transcript-only items** keep just the transcript and a thumbnail. The text comes from YouTube's
   English captions, or from Whisper run on a temporary audio download when there are none. They play
-  through YouTube's privacy-enhanced embed (`youtube-nocookie.com`) and remember your position, but
-  don't appear in the Library or playlists.
+  through YouTube's privacy-enhanced embed (`youtube-nocookie.com`) and remember your position. They
+  show in the All view but not in Downloads or playlists, and their page offers **Download video** and
+  **Download audio**.
 - **Clip without a file.** **Create Clip** under the embedded player saves a section as MP4 or MP3;
   the server fetches just that part from YouTube.
 
@@ -315,6 +319,22 @@ Good to know:
   transcript, which then shows as *Deleted* in the Transcripts view.
 - Captions and Whisper are English-only. Whisper is CPU-heavy and runs one job at a time, so a large
   backlog of videos without captions takes a while.
+
+### Stream-only items
+
+Pick **Stream only** to keep a video in your library without downloading it or indexing a
+transcript, so you can watch it here through YouTube's privacy-enhanced embed.
+
+- **It's added straight away.** No download is queued: the task finishes as soon as the video's
+  title, channel and thumbnail are fetched, and shows *Added for streaming*.
+- **It lives in the All and Stream only views**, with ratings, tags, sharing and the resume position
+  like anything else, but not in Downloads, playlists or offline mode, since there is no file.
+- **Keep more of it later.** Its page and row actions offer **Download video**, **Download audio** and
+  **Index transcript**. Once that finishes, the stream-only entry steps aside so the video isn't
+  listed twice; a download still in progress, or one that fails, leaves it watchable.
+- **Clip it** from its page, as for transcript-only items: the server fetches just that section.
+- It doesn't count toward your storage limit, and a subscription set to Stream only adds a channel's
+  new videos the same way.
 
 ### Offline mode
 

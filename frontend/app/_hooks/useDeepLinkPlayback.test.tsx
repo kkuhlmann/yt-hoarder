@@ -42,7 +42,7 @@ function setup(deepLink: { mediaId: number; seconds: number } | null, offlineMod
   const handlers = {
     onAudio: vi.fn(),
     onVideo: vi.fn(),
-    onTranscript: vi.fn(),
+    onEmbed: vi.fn(),
     onHandled: vi.fn(),
   }
   renderHook(() => useDeepLinkPlayback(deepLink, offlineMode, handlers))
@@ -69,15 +69,18 @@ describe("useDeepLinkPlayback", () => {
     expect(handlers.onAudio).toHaveBeenCalledWith(audio, 30)
   })
 
-  it("opens a transcript-only item's transcript, since it has no file", async () => {
-    const transcript = { ...VIDEO, media_type: "TRANSCRIPT", file_path: null }
-    get.mockResolvedValue({ data: transcript })
-    const handlers = setup({ mediaId: 12, seconds: 42 })
+  it.each(["TRANSCRIPT", "STREAM"])(
+    "opens a %s item's embed page, since it has no file",
+    async (mediaType) => {
+      const item = { ...VIDEO, media_type: mediaType, file_path: null }
+      get.mockResolvedValue({ data: item })
+      const handlers = setup({ mediaId: 12, seconds: 42 })
 
-    await waitFor(() => expect(handlers.onHandled).toHaveBeenCalledOnce())
-    expect(handlers.onTranscript).toHaveBeenCalledWith(transcript, 42)
-    expect(toastError).not.toHaveBeenCalled()
-  })
+      await waitFor(() => expect(handlers.onHandled).toHaveBeenCalledOnce())
+      expect(handlers.onEmbed).toHaveBeenCalledWith(item, 42)
+      expect(toastError).not.toHaveBeenCalled()
+    }
+  )
 
   it("says so when the media is missing or not shared with the user", async () => {
     get.mockRejectedValue({ isAxiosError: true, response: { status: 404 } })

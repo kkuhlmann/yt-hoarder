@@ -1,4 +1,4 @@
-import type { MediaChoice, MediaOptions, Outcome, TaskFeed } from "../api"
+import { keepsMedia, type MediaChoice, type MediaOptions, type Outcome, type TaskFeed } from "../api"
 import {
   AUDIO_QUALITIES,
   durationSeconds,
@@ -66,7 +66,8 @@ function fillSelect(
 
 /**
  * One section's type radios, quality selects and checkboxes. Like the app's forms, each type shows
- * only what it uses: video quality for Video, audio quality for Audio, neither for Transcript only.
+ * only what it uses: video quality for Video, audio quality for Audio, neither for Transcript only
+ * or Stream only, which download no media.
  */
 function bindMediaOptions(doc: Document, section: Section, prefs: SectionPrefs): () => MediaOptions {
   const transcribe = byId<HTMLInputElement>(doc, `${section}-transcribe`)
@@ -81,10 +82,10 @@ function bindMediaOptions(doc: Document, section: Section, prefs: SectionPrefs):
   const mediaType = () => (checkedValue(doc, `${section}-mode`) ?? "VIDEO") as MediaChoice
   const sync = () => {
     const type = mediaType()
-    byId(doc, `${section}-quality`).hidden = type === "TRANSCRIPT"
+    byId(doc, `${section}-quality`).hidden = !keepsMedia(type)
     byId(doc, `${section}-video-quality-row`).hidden = type !== "VIDEO"
     byId(doc, `${section}-audio-quality-row`).hidden = type !== "AUDIO"
-    byId(doc, `${section}-transcribe-row`).hidden = type === "TRANSCRIPT"
+    byId(doc, `${section}-transcribe-row`).hidden = !keepsMedia(type)
   }
   doc
     .querySelectorAll<HTMLInputElement>(`input[name="${section}-mode"]`)

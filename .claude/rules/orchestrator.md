@@ -228,10 +228,28 @@ code can't state:
   regardless of age.** A Whisper backlog on the serial ml lane can legitimately outlast
   `cleanup_age_hours`.
 
+## The stream-only finish
+
+The root `AGENTS.md` has why a `STREAM` item has no download job. The parts the code can't state:
+
+- **It is the populate job's last step**, after the same resolution, date and duration filters and
+  NOT_READY deferral as any download, so an unreleased video still waits for its premiere.
+- **Its thumbnail is fetched before the commit and kept straight away**, at
+  `kept_thumbnail_path(url, STREAM)`. A failed fetch leaves none and the item completes anyway. If a
+  cancel wins the race, the file just written is deleted; anything left by a crash is the orphan
+  sweep's. A re-run reuses the kept file, so recovery re-finishing an item fetches nothing.
+- **The record is a DOWNLOAD record written straight to COMPLETE** with the message *Added for
+  streaming*, and published over SSE like a finished download. COMPLETE is outside
+  `ix_task_records_active_unique`, so it never holds the URL's slot. It sets `percent_complete` too,
+  since the Tasks UI and the extension draw a bar from it.
+- **A deleted stream-only item is re-added without Overwrite.** `POST /ytdl/` sets `overwrite` on an
+  owner's request instead of recording the FAILED *previously deleted* attempt every other type
+  gets: there is no file for Overwrite to protect.
+
 ## Clips from the source
 
-An item with no file (transcript-only, or deleted media that kept its transcript) is clipped from
-YouTube by `CLIP_FROM_SOURCE_JOB` (`run_source_clip_job`, `tasks/clips.py`). The router picks it
+An item with no file (transcript-only, stream-only, or deleted media that kept its transcript) is
+clipped from YouTube by `CLIP_FROM_SOURCE_JOB` (`run_source_clip_job`, `tasks/clips.py`). The router picks it
 whenever `has_playable_file` is false, never on a bare `file_path` check: a transcript-only row
 mid-chain carries its *staged Whisper audio* as `file_path`, which is neither the media nor kept.
 

@@ -374,6 +374,11 @@ async def _validate_task_for_retry(session, task_id: str) -> TaskRecord:
         )
         raise InvalidStateError(msg)
 
+    # Its populate job finishes it, so a retry would dispatch a download with nothing to fetch.
+    if task_record.media_type == MediaType.STREAM:
+        msg = 'A stream-only item has nothing to retry. Delete this task and add its URL again.'
+        raise InvalidStateError(msg)
+
     if task_record.upstream_task_ids:
         upstream_stmt = select(TaskRecord).where(
             TaskRecord.task_id.in_(task_record.upstream_task_ids)

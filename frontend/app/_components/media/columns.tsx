@@ -2,17 +2,13 @@
 
 import React from "react"
 
-import {
-  Bars2Icon,
-  DocumentTextIcon,
-  FilmIcon,
-  MusicalNoteIcon,
-} from "@heroicons/react/20/solid"
+import { Bars2Icon } from "@heroicons/react/20/solid"
 
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { StarRating } from "@/app/_components/StarRating"
 import { ActionList, actionsHeaderStrip } from "@/app/_components/data/ActionList"
+import { MediaTypeIcon } from "@/app/_components/data/Thumb"
 import type { ActionDescriptor } from "@/app/_components/data/ActionList"
 import { useRowDrag } from "@/app/_components/data/DataTable"
 import type { Breakpoint, Column } from "@/app/_components/data/DataTable"
@@ -221,15 +217,9 @@ export function buildDownloadColumns({
       // On mobile the type is an icon rather than a text badge — it sits inline
       // with the meta line, where a pill would dominate.
       mobile: "badge",
-      renderMobile: (row) => {
-        const TypeIcon =
-          row.media_type === "VIDEO"
-            ? FilmIcon
-            : row.media_type === "TRANSCRIPT"
-              ? DocumentTextIcon
-              : MusicalNoteIcon
-        return <TypeIcon className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-      },
+      renderMobile: (row) => (
+        <MediaTypeIcon mediaType={row.media_type} className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+      ),
       render: (row) => (
         <Badge variant="outline" className="text-xs font-mono">
           {mediaTypeLabel(status, row)}

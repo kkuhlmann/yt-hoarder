@@ -23,6 +23,7 @@ describe("buildMediaActions", () => {
   it("offers the full set online", () => {
     expect(keys({})).toEqual([
       "transcript",
+      "upgrade",
       "tags",
       "playlist",
       "share",
@@ -30,6 +31,23 @@ describe("buildMediaActions", () => {
       "clip",
       "delete",
     ])
+  })
+
+  it.each(["ALL", "STREAM"])("serves the %s view the library's set", (status) => {
+    expect(keys({ status })).toEqual(keys({}))
+  })
+
+  it.each([
+    ["STREAM", ["upgrade", "tags", "share", "delete"]],
+    ["TRANSCRIPT", ["upgrade", "tags", "share", "delete"]],
+    ["VIDEO", ["transcript", "tags", "playlist", "share", "offline", "clip", "delete"]],
+  ])("shows a %s row in the All view only what it can do", (mediaType, shown) => {
+    const row = { media_details_id: 1, media_type: mediaType, status: "COMPLETE" } as never
+    const visible = buildMediaActions({ ...args, status: "ALL" })
+      .filter((action) => !action.hidden?.(row))
+      .map((action) => action.key)
+
+    expect(visible).toEqual(shown)
   })
 
   it("offers the Transcripts view only what applies to a file-less row", () => {

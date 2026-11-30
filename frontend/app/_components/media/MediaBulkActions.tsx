@@ -16,7 +16,7 @@ import { MediaBulkActionsBar } from "@/app/_components/MediaBulkActionsBar"
 import { useBulkSelection } from "@/app/_hooks/useBulkSelection"
 import { apiUrl } from "@/app/lib/api"
 import { mediaApi } from "@/app/lib/mediaApi"
-import { TRANSCRIPTS_SCOPE, transcriptOrigin } from "@/app/lib/mediaScope"
+import { TRANSCRIPTS_SCOPE, isNoFileType, transcriptOrigin } from "@/app/lib/mediaScope"
 import { useAuth } from "@/app/context/AuthContext"
 import type { Download, TagInfo } from "@/app/types/DownloadsOptions"
 
@@ -92,8 +92,14 @@ export function MediaBulkActions<T extends Download>({
   const deletedItems = selectedItems.filter((item) => transcriptOrigin(item) === "deleted")
   const liveItems = selectedItems.filter((item) => transcriptOrigin(item) !== "deleted")
   const liveIds = liveItems.map(mediaId)
-  // The transcript is all a transcript-only item is, so only library media has one to keep.
-  const keepable = selectedItems.some((item) => transcriptOrigin(item) === "library")
+  // The transcript is all a transcript-only item is, and a stream-only one has none, so
+  // only downloaded media has one to keep.
+  const keepable = selectedItems.some(
+    (item) => transcriptOrigin(item) === "library" && !isNoFileType(item.media_type),
+  )
+  // Playlists play files.
+  const playlistable =
+    status !== TRANSCRIPTS_SCOPE && !selectedItems.some((item) => isNoFileType(item.media_type))
 
   const handleDelete = async () => {
     setLoadingAction("delete")
@@ -175,9 +181,8 @@ export function MediaBulkActions<T extends Download>({
         }}
         onTag={() => setShowTag(true)}
         onShare={() => setShowShare(true)}
-        // As in its row actions, the Transcripts view leaves playlists to the Library,
-        // where every row has a file.
-        onPlaylist={status === TRANSCRIPTS_SCOPE ? undefined : () => setShowPlaylist(true)}
+        // As in their row actions, items with no file stay out of playlists.
+        onPlaylist={playlistable ? () => setShowPlaylist(true) : undefined}
         onClearSelection={onClearSelection}
         loadingAction={loadingAction}
         extraActions={extraActions}

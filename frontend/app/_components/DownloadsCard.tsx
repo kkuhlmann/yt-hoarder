@@ -32,7 +32,8 @@ import { Download, DownloadOptionsType, SortDirection, MediaStats, TagInfo, Grou
 import type { PlaylistMedia } from "@/app/types/PlaylistOptions"
 import { TranscriptSegmentTable } from "./TranscriptSegmentTable"
 import { pageKindFor, type TranscriptTarget } from "./transcript/transcript"
-import { TRANSCRIPTS_SCOPE } from "@/app/lib/mediaScope"
+import { STREAM_SCOPE, TRANSCRIPTS_SCOPE, isCompleteScope, isNoFileType } from "@/app/lib/mediaScope"
+import { modeFor } from "./downloadOptions"
 import { MediaPage } from "@/app/_components/media/MediaPage"
 import { EmbedMediaPage } from "@/app/_components/media/EmbedMediaPage"
 import { AudioMediaPage } from "@/app/_components/media/AudioMediaPage"
@@ -252,14 +253,16 @@ export function DownloadsCard({
     useElementDuration(videoRefRef)
 
   const transcriptsScope = status === TRANSCRIPTS_SCOPE
-  // Grid view only exists for COMPLETE media and the Transcripts view, which keeps a
-  // preference of its own; SKIPPED and DELETED are table-only.
+  const completeScope = isCompleteScope(status)
+  // Grid view only exists for COMPLETE media (All, Downloads, Stream only) and the
+  // Transcripts view, which keeps a preference of its own; SKIPPED and DELETED are
+  // table-only.
   // Derived rather than written back into viewMode, because viewMode is now a
   // persisted preference — forcing "table" on it would clobber the user's choice
   // the moment they clicked "Show Deleted".
   const effectiveViewMode = transcriptsScope
     ? transcriptsViewMode
-    : status === "COMPLETE"
+    : completeScope
       ? viewMode
       : "table"
 
@@ -267,7 +270,7 @@ export function DownloadsCard({
   // where an open folder is how a search is narrowed to a channel or a stretch of time.
   const grouping = useDownloadGrouping({
     enabled:
-      ((effectiveViewMode === "grid" && status === "COMPLETE") || transcriptsScope) &&
+      ((effectiveViewMode === "grid" && completeScope) || transcriptsScope) &&
       !offlineMode,
     status,
     search,
@@ -728,6 +731,10 @@ export function DownloadsCard({
   }
 
   const handleMediaOpen = (row: Download) => {
+    if (isNoFileType(row.media_type)) {
+      openNoFilePage(row)
+      return
+    }
     if (!row.file_path) {
       toast.error("Media file not available")
       return
@@ -803,7 +810,7 @@ export function DownloadsCard({
         thumbnail_path: media.thumbnail_path,
       })
     },
-    onTranscript: (media, seconds) => openEmbedPage(media.id, seconds),
+    onEmbed: (media, seconds) => openEmbedPage(media.id, seconds),
     onHandled: onDeepLinkHandled,
   })
 
@@ -872,6 +879,16 @@ export function DownloadsCard({
     })
     onAudioPageChange(true)
   }
+  /**
+   * A transcript-only or stream-only row from a library view: its embed page, resuming as
+   * a library click does. Only a transcript-only item opens with its transcript showing;
+   * a stream-only one has none.
+   */
+  const openNoFilePage = (row: Download) => {
+    if (row.media_type === "TRANSCRIPT") showTranscriptPanel()
+    openEmbedPage(row.media_details_id, resumeActive ? null : 0)
+  }
+
   // A row names no moment, so with Resume on it picks up where it was left; off, it
   // starts from the beginning. Shares the Library's preference, and unlike the Library's
   // it is never paused by a playing queue, which these pages don't use.
@@ -902,6 +919,11 @@ export function DownloadsCard({
   }
 
   const handleMediaClip = (row: Download) => {
+    // Their clip editor is on the embed page, under the player it seeks.
+    if (isNoFileType(row.media_type)) {
+      openNoFilePage(row)
+      return
+    }
     if (!row.file_path) {
       toast.error("Media file not available")
       return
@@ -914,7 +936,7 @@ export function DownloadsCard({
     setDownloadOptions({
       ...downloadOptions,
       url: row.url,
-      audio_only: row.media_type === "AUDIO",
+      mode: modeFor(row.media_type),
       overwrite: false,
     })
     toast.success(`Download options populated for: ${row.title}`)
@@ -948,7 +970,7 @@ export function DownloadsCard({
   const selectedItems = (tableRows as Download[]).filter((r) => selectedIds.has(r.media_details_id))
   const allSelected = tableRows.length > 0 && tableRows.every((r: any) => selectedIds.has(r.media_details_id))
   const selectionActive =
-    (status === "COMPLETE" || transcriptsScope) && effectiveViewMode === "table" && !offlineMode
+    (completeScope || transcriptsScope) && effectiveViewMode === "table" && !offlineMode
 
   const handleSelectAll = (selected: boolean) => {
     if (selected) {
@@ -1150,13 +1172,13 @@ export function DownloadsCard({
                       }}
                     />
                   )}
-                  {status !== "COMPLETE" && !transcriptsScope && !semanticSearch && (
+                  {!completeScope && !transcriptsScope && !semanticSearch && (
                     <>
                       <Separator orientation="vertical" className="h-4 hidden sm:block" />
                       <ColumnsPopover />
                     </>
                   )}
-                  {(status === "COMPLETE" || transcriptsScope) && (
+                  {(completeScope || transcriptsScope) && (
                     <FiltersPopover
                       allTags={allTags}
                       selectedTagIds={selectedTagIds}
@@ -1185,7 +1207,7 @@ export function DownloadsCard({
                       />
                     </>
                   )}
-                  {status === "COMPLETE" && (
+                  {completeScope && (
                     <>
                       <div className="flex items-center gap-1.5 sm:gap-3">
                         <Separator orientation="vertical" className="h-4" />
@@ -1198,7 +1220,8 @@ export function DownloadsCard({
                           />
                         )}
                       </div>
-                      {!semanticSearch && (
+                      {/* Nothing in the Stream only view has a file to queue. */}
+                      {!semanticSearch && status !== STREAM_SCOPE && (
                         <div className="flex items-center gap-1.5 sm:gap-3">
                           <Separator orientation="vertical" className="h-4" />
                           <PlaybackControls

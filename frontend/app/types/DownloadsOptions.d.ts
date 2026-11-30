@@ -1,9 +1,9 @@
+import type { MediaMode } from "@/app/_components/downloadOptions"
+
 export interface DownloadOptionsType {
   download_playlist: boolean
-  audio_only: boolean
-  transcript_only: boolean
+  mode: MediaMode
   overwrite: boolean
-  media_type: number
   url: string
   generate_transcript: boolean
   download_quality: string
@@ -63,6 +63,7 @@ export type MediaGroup = {
   video_count: number
   audio_count: number
   transcript_count: number
+  stream_count: number
   sample_media_ids: number[]
 }
 

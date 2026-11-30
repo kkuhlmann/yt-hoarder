@@ -24,7 +24,7 @@ paths:
 - `AuthGuard.tsx` gates on `must_change_password` → `ForcePasswordChange.tsx`, mirroring the server-side gate. `LoginPage` swaps its card body between sign-in and the two recovery panels in `auth/`
 - `auth/ChangePasswordDialog.tsx` is opened from the `KeyIcon` in `NavigationBar`, **not** Settings — that tab is `adminOnly` and every `/settings` endpoint requires `get_admin_user_id`, so a non-admin would never reach it. Shares `auth/changePassword.ts` with `ForcePasswordChange`
 - `auth/AccessTokensDialog.tsx` (personal access tokens, MCP and browser extension) lives in the account menu for the same reason, for every user, whether or not MCP is on. `/auth/me`'s `mcp_enabled` gates only the dialog's **AI agent (MCP)** choice, because the server 404s MCP-token creation while MCP is off; without it the dialog makes extension tokens only. The created view branches on the new token's `scope`: MCP gets the `claude mcp add` / `mcp.json` snippets, an extension token gets its server URL (`lib/extensionConnection.ts`). The plaintext token is cleared on close so reopening can never show it again
-- **Deep links `/?media=<id>&t=<s>`** (what MCP results hand to agents) are parsed once in `page.tsx`'s `useState` initializer, stripped from the address bar on mount, and played by `useDeepLinkPlayback` inside `DownloadsCard`, because the inline `VideoPlayer` only exists there. A transcript-only item has no file, so its link opens the embed page instead (`onTranscript`). A query on `/` rather than a path because the static export has no router; it survives sign-in because `AuthGuard` never navigates. An aborted run (StrictMode's double mount) must not mark the link handled, or the second mount has nothing to play
+- **Deep links `/?media=<id>&t=<s>`** (what MCP results hand to agents) are parsed once in `page.tsx`'s `useState` initializer, stripped from the address bar on mount, and played by `useDeepLinkPlayback` inside `DownloadsCard`, because the inline `VideoPlayer` only exists there. A transcript-only or stream-only item has no file, so its link opens the embed page instead (`onEmbed`). A query on `/` rather than a path because the static export has no router; it survives sign-in because `AuthGuard` never navigates. An aborted run (StrictMode's double mount) must not mark the link handled, or the second mount has nothing to play
 - `media/MediaClipEditor.tsx` is the single surface behind every scissors action (`media/actions.tsx`), dispatching on `media_type`. Note `MediaListView`'s `onClip` is optional and the scissors button renders regardless, so a new list surface that forgets to pass it gets a **silently dead button**
 - **An item with no file is clipped on its own page, not through a scissors action**: `EmbedMediaPage` owns the `useClipEditor` and renders `media/EmbedClipControls.tsx` under the YouTube embed (YouTube only, hidden offline), and the server cuts the section from YouTube. The editor lives in the page because the page owns the embed it seeks. With no media element, `useClipEditor`'s loop follows the reported `currentTime` and seeks through `onSeek`. Its slider zooms like the video editor's, but with `useZoom`'s `anchorOnSelection`: with no waveform the slider is the only view, so zooming about the media's centre would leave the selection out of sight with both handles pinned to an edge. The save dialog's Audio / Video choice exists only there: a clip of a file is always the file's type, and the server 400s a mismatch
 - **Stats' listening sections load through `stats/usePlayHistoryStats.ts`, outside `useStats`' `Promise.all`**, and never send `adminParam`: history is the caller's own, and a failure there must not blank the library stats. `stats/CalendarHeatmap.tsx` keys days with `localDateKey`, never `toISOString`, which names the UTC day and so shifts cells by one for part of every day anywhere off UTC. Plays started from Stats go through the deep-link path (`page.tsx`'s `playFromStats`), which already picks audio, video or embed.
@@ -111,6 +111,24 @@ A new playback surface should be one more host, not a second copy of the panel.
   (`transcriptsViewActions`) decide per row rather than per scope. The type chip and the stars go
   through `mediaTypeLabel` / `isRatable` there too, so the table and the grid can't disagree.
   Its grid keeps its own view-mode key (`"transcripts"`), falling back to the Library's.
+- **The library's scopes are All (the default), Downloads, Stream only, Transcripts, Skipped and
+  Deleted** (`ScopeSelector`). `scopeParams` is the only place a scope becomes query params: Downloads
+  is the `COMPLETE` status over the server's default types, All adds `all_types=true`, and Stream only
+  names `media_type=STREAM`. The three share the library's controls through `isCompleteScope`, never a
+  `status === "COMPLETE"` check. All mixes in rows with no file, so:
+  - a click on one opens the embed page (`openNoFilePage` in `DownloadsCard`) rather than playing it,
+    with the transcript panel showing only for a transcript-only item;
+  - its row actions hide what needs a file (transcript status, playlist, offline save, clip) per row,
+    with `hidden`, and add `UPGRADE_ACTION`;
+  - Play All and Shuffle already skip it: the queue pool keeps only rows with a file, and a no-file
+    track would make neither player visible.
+- **Upgrades are plain `POST /ytdl/` requests** (`lib/mediaUpgrade.ts`, `useMediaUpgrade`), offered
+  on a stream-only or transcript-only item's row and its embed page. One from a transcript-only item
+  asks for a transcript, since the full row only replaces it once it has transcript blocks. The
+  server's 409s already explain a refusal, so the hook shows them as they are.
+- **The download and subscription forms choose one mode** (`MediaModeSelector`, `downloadOptions.tsx`):
+  Video, Audio, Transcript only or Stream only. `formMediaFields` turns it into `media_type` and a
+  matching `audio_only`, which a download still reads.
 - **The bulk bar decides per row too** (`MediaBulkActions`, splitting on `transcriptOrigin`).
   - A deleted row gets no tags or shares. The server would tag one anyway, because its owner still
     passes `user_can_access_media`.

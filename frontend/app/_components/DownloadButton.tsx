@@ -8,14 +8,22 @@ import {
   QUALITY_OPTIONS,
   AUDIO_QUALITY_OPTIONS,
   INITIAL_DOWNLOAD_OPTIONS,
+  MediaModeSelector,
   OptionToggle,
-  TRANSCRIPT_ONLY_HINT,
-  formMediaType,
+  formMediaFields,
+  keepsMedia,
 } from "./downloadOptions"
 import { isValidURL } from "../utils"
 import toast from "react-hot-toast"
 import { DownloadOptionsProps } from "../types/DownloadsOptions"
 import { ArrowDownTrayIcon, XMarkIcon } from "@heroicons/react/24/outline"
+
+const STARTED_MESSAGES = {
+  VIDEO: "Started Download job",
+  AUDIO: "Started Download job",
+  TRANSCRIPT: "Started transcript-only job",
+  STREAM: "Adding to your library to stream",
+} as const
 
 export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
   const handleUrlChange = (event: { target: { value: any } }) => {
@@ -36,11 +44,11 @@ export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
         apiUrl('/ytdl/'),
         {
           ...options,
-          media_type: formMediaType(options),
+          ...formMediaFields(options.mode),
         }
       )
       if (response.status === 201) {
-        toast.success(options.transcript_only ? "Started transcript-only job" : "Started Download job")
+        toast.success(STARTED_MESSAGES[options.mode])
       }
     } catch (error) {
       console.error("Error POST to /ytdl/", error)
@@ -80,19 +88,10 @@ export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <OptionToggle
-          label="Transcript Only"
-          title={TRANSCRIPT_ONLY_HINT}
-          checked={options.transcript_only}
-          onChange={() => setOptions({ ...options, transcript_only: !options.transcript_only })}
+        <MediaModeSelector
+          value={options.mode}
+          onChange={(mode) => setOptions({ ...options, mode })}
         />
-        {!options.transcript_only && (
-          <OptionToggle
-            label="Audio Only"
-            checked={options.audio_only}
-            onChange={() => setOptions({ ...options, audio_only: !options.audio_only })}
-          />
-        )}
         <OptionToggle
           label="Playlist"
           checked={options.download_playlist}
@@ -103,14 +102,14 @@ export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
           checked={options.overwrite}
           onChange={() => setOptions({ ...options, overwrite: !options.overwrite })}
         />
-        {!options.transcript_only && (
+        {keepsMedia(options.mode) && (
           <OptionToggle
             label="Transcript"
             checked={options.generate_transcript}
             onChange={() => setOptions({ ...options, generate_transcript: !options.generate_transcript })}
           />
         )}
-        {!options.transcript_only && !options.audio_only && (
+        {options.mode === "VIDEO" && (
           <select
             value={options.download_quality}
             onChange={(e) => setOptions({ ...options, download_quality: e.target.value })}
@@ -123,7 +122,7 @@ export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
             ))}
           </select>
         )}
-        {!options.transcript_only && options.audio_only && (
+        {options.mode === "AUDIO" && (
           <select
             value={options.audio_quality}
             onChange={(e) => setOptions({ ...options, audio_quality: e.target.value })}

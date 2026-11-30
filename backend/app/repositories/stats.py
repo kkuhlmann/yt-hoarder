@@ -788,10 +788,15 @@ async def get_transcription_stats(
             _set_cached(cache_key, result)
             return result
 
-        complete = MediaDetails.status == TaskStatus.COMPLETE
+        # Stream-only items can never have a transcript, so counting them would only
+        # dilute coverage.
+        transcribable = and_(
+            MediaDetails.status == TaskStatus.COMPLETE,
+            MediaDetails.media_type != MediaType.STREAM,
+        )
 
         total_stmt = _apply_media_filters(
-            select(func.count()).select_from(MediaDetails).where(complete), **f.media_kw
+            select(func.count()).select_from(MediaDetails).where(transcribable), **f.media_kw
         )
         total_media = (await session.execute(total_stmt)).scalar() or 0
 

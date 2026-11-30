@@ -48,12 +48,15 @@ from ytdlp.urls import youtube_video_id
 router = APIRouter()
 
 
-def _media_types_filter(media_type: MediaType | None, has_transcript: bool) -> list | None:
+def _media_types_filter(
+    media_type: MediaType | None, has_transcript: bool, all_types: bool
+) -> list | None:
     """The library lists only AUDIO/VIDEO unless a type is asked for by name. The
-    Transcripts view (has_transcript) spans every type, as the transcript search does."""
+    Transcripts view (has_transcript) spans every type, as the transcript search does,
+    and so does the All view (all_types)."""
     if media_type is not None:
         return [media_type]
-    if has_transcript:
+    if has_transcript or all_types:
         return None
     return list(LIBRARY_MEDIA_TYPES)
 
@@ -78,13 +81,14 @@ async def get_media_stats(
     status: str | None = None,
     media_type: MediaType | None = None,
     has_transcript: bool = False,
+    all_types: bool = False,
     effective_user_id: int | None = Depends(get_effective_user_id),
 ):
     """Get media library statistics, optionally filtered by search and status.
 
-    Counts only audio and video unless `media_type` names a type. `has_transcript=true`
-    counts the Transcripts view instead: everything with a transcript, of any type and
-    status, including transcript-only items.
+    Counts only audio and video unless `media_type` names a type, or `all_types=true`
+    asks for every type. `has_transcript=true` counts the Transcripts view instead:
+    everything with a transcript, of any type and status, including transcript-only items.
 
     Returns counts for:
     - total_downloads: count of matching MediaDetails
@@ -95,7 +99,7 @@ async def get_media_stats(
         search=search,
         status=status,
         user_id=effective_user_id,
-        media_types=_media_types_filter(media_type, has_transcript),
+        media_types=_media_types_filter(media_type, has_transcript, all_types),
         has_transcript=has_transcript,
     )
     return MediaStats(**stats)
@@ -128,6 +132,7 @@ async def get_media_groups_endpoint(
     page_size: int = 60,
     media_type: MediaType | None = None,
     has_transcript: bool = False,
+    all_types: bool = False,
     never_played: bool = False,
     tz: str = Depends(checked_tz),
     user_id: int = Depends(get_required_user_id),
@@ -139,7 +144,8 @@ async def get_media_groups_endpoint(
     use level ('year' | 'month'); 'month' requires parent=<year>. 'watched' groups by when
     *you* played each item, in `tz`, and has a third level, 'day', with
     parent=<year>-<month>. Respects the same search/tag/rating/access/type filters as the
-    media list endpoint, including `has_transcript=true` for the Transcripts view's folders.
+    media list endpoint, including `has_transcript=true` for the Transcripts view's folders
+    and `all_types=true` for the All view's.
     """
 
     parsed_tag_ids = _parse_tag_ids(tag_ids)
@@ -157,7 +163,7 @@ async def get_media_groups_endpoint(
             rating_user_id=user_id,
             page=page,
             page_size=page_size,
-            media_types=_media_types_filter(media_type, has_transcript),
+            media_types=_media_types_filter(media_type, has_transcript, all_types),
             has_transcript=has_transcript,
             tz=tz,
             never_played=never_played,
@@ -276,6 +282,7 @@ async def get_all_media_details(
     never_played: bool = False,
     media_type: MediaType | None = None,
     has_transcript: bool = False,
+    all_types: bool = False,
     tz: str = Depends(checked_tz),
     user_id: int = Depends(get_required_user_id),
     effective_user_id: int | None = Depends(get_effective_user_id),
@@ -283,7 +290,9 @@ async def get_all_media_details(
     """List media the caller can see, filtered and paginated.
 
     Lists audio and video only, unless `media_type` names a type (`TRANSCRIPT` for
-    transcript-only items). `has_transcript=true` is the Transcripts view: every item
+    transcript-only items, `STREAM` for stream-only ones) or `all_types=true` asks for every
+    type. A transcript-only or stream-only item the caller has replaced with fuller media of
+    the same URL is left out. `has_transcript=true` is the Transcripts view: every item
     with a transcript, of any type and any status, including deleted media whose
     transcript was kept; each row then carries `transcript_block_count`.
 
@@ -320,7 +329,7 @@ async def get_all_media_details(
         date_day=date_day,
         tz=tz,
         never_played=never_played,
-        media_types=_media_types_filter(media_type, has_transcript),
+        media_types=_media_types_filter(media_type, has_transcript, all_types),
         has_transcript=has_transcript,
     )
 
@@ -429,6 +438,13 @@ async def create_transcript(
             ma_repo.check_media_owner_or_raise, user_id, is_admin=request.state.is_admin
         ),
     )
+
+    if md.media_type == MediaType.STREAM:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Stream-only items have no file to transcribe. Use Index transcript to '
+            'add a transcript-only copy.',
+        )
 
     if md.media_type == MediaType.TRANSCRIPT and not md.file_path:
         # Its captions or audio were deleted once it was indexed; there is nothing here

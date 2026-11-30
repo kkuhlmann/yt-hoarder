@@ -84,15 +84,16 @@ of the next block's first cue, and nothing rewrites existing rows. Consequences:
   return the previous block too; see `get_blocks_in_window`.
 - **An end time on an old row is an overestimate**, by about one cue.
 
-## Transcript-only media in queries
+## Transcript-only and stream-only media in queries
 
-Why `TRANSCRIPT` is a media type, and the supersede rule's purpose, are in the root `AGENTS.md`. How
-the queries carry it:
+Why `TRANSCRIPT` and `STREAM` are media types, and the supersede rule's purpose, are in the root
+`AGENTS.md`. How the queries carry them:
 
 - **`_build_media_conditions` takes `media_types` and `has_transcript`.**
   - The list, `/groups` and `/stats` routers default `media_types` to `LIBRARY_MEDIA_TYPES` through
-    `_media_types_filter`. The transcript search scope and MCP pass none, so transcript-only rows stay
-    searchable. Don't default it inside the builder, or search loses them.
+    `_media_types_filter` (the Downloads view), unless `media_type` names one type or `all_types=true`
+    asks for every type (the All view). The transcript search scope and MCP pass none, so
+    transcript-only rows stay searchable. Don't default it inside the builder, or search loses them.
   - `has_transcript=true` is the Transcripts view: every status, with `include_owned`, so owner-kept
     DELETED transcripts show — the same widened access the search scope uses.
 - **`_not_superseded_condition` joins every *user-scoped* query** (list, groups, stats, the search
@@ -102,9 +103,11 @@ the queries carry it:
     specifically, not on any `owner_id`.
   - The admin all-users view (`user_id` None) deliberately skips it. That keeps the unscoped search
     SQL byte-identical, so it stays on the HNSW index path, and that view shows both rows.
-  - Its batched form for the subscription filter is `sync_get_urls_with_full_transcript`; the router's
-    single-URL check is `has_full_transcript`. All three must agree on what counts: a non-TRANSCRIPT
-    row with transcript blocks that the user can see, by owner or `MediaAccess`.
+  - What supersedes what lives in one place, `_supersedes`: a TRANSCRIPT row gives way to an AUDIO or
+    VIDEO row with transcript blocks, a STREAM row to any COMPLETE AUDIO, VIDEO or TRANSCRIPT row;
+    either way one the user can see, by owner or `MediaAccess`. Its batched form for the subscription
+    filter is `sync_get_superseded_urls`, and the router's single-URL check is `is_superseded_for`.
+    Both build on `_supersedes`, so the three agree by construction; a new rule belongs there.
 - **A thumbnail lives as long as the media file or the transcript does.** One with no file left
   is kept under `{audio_path}/.thumbnails/`, named by `kept_thumbnail_path(url, media_type)` — the
   same key as `uq_media_details_url_type`, so a deleted video and a transcript-only item of one URL
@@ -114,10 +117,11 @@ the queries carry it:
   - `DELETE /{id}/transcripts` on a row with no `file_path` deletes it, and so does a hard delete.
   - `cleanup_orphaned_thumbnails` sweeps old files no `thumbnail_path` references: a crash between
     a move and its row write, or a row deleted by URL.
-- **Library stats leave transcript-only items out** (`_complete_library_media()` in
-  `repositories/stats.py`). The transcription-coverage figures keep every `COMPLETE` row, because
-  transcript-only items are in their numerator, and dropping them from the denominator alone could
-  push coverage past 100%.
+- **Library stats leave transcript-only and stream-only items out** (`_complete_library_media()` in
+  `repositories/stats.py`). The transcription-coverage figures keep every `COMPLETE` row but
+  stream-only ones, because transcript-only items are in their numerator, and dropping them from the
+  denominator alone could push coverage past 100%. A stream-only item never has a transcript, so it
+  could only dilute the figure.
 - **Transcript storage stats (`/stats/transcript-storage`) measure physical space**, so their scope
   differs from every other stats figure:
   - **The bytes are real table sizes, apportioned.** `pg_total_relation_size` of `transcript_blocks`

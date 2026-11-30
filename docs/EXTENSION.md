@@ -1,9 +1,9 @@
 # Browser extension
 
 The YT-Hoarder extension sends the YouTube page you're on to your own server. You can download the
-video, or the whole playlist it's playing in, as video, audio or transcript only. You can also
-subscribe to the channel or playlist. The popup also lists your running tasks and how far along they
-are. One extension covers Chrome and Firefox. It signs in with a **browser-extension access token**,
+video, or the whole playlist it's playing in, as video, audio, transcript only or stream only. You
+can also subscribe to the channel or playlist. The popup also lists your running tasks and how far
+along they are. One extension covers Chrome and Firefox. It signs in with a **browser-extension access token**,
 which can add downloads and subscriptions and read the progress of your tasks, and nothing else.
 
 **Requirements:**
@@ -70,10 +70,11 @@ are separate tabs, and the popup opens on the one you used last. The subscriptio
 collapsed **Filters** group.
 
 - **Both sections:**
-  - **Video**, **Audio** or **Transcript only**. Transcript-only items are searchable but keep no
-    media file, so they don't count toward a storage limit.
+  - **Video**, **Audio**, **Transcript only** or **Stream only**. Transcript-only items are
+    searchable but keep no media file. Stream-only items keep neither a file nor a transcript: they
+    join your library to watch through YouTube. Neither counts toward a storage limit.
   - **Quality**: a resolution (Best down to 360p) for video, or a maximum bitrate (Best down to
-    48 kbps) for audio. Transcript only has none.
+    48 kbps) for audio. Transcript only and Stream only have none.
   - **Also transcribe**, to transcribe a video or audio download.
 - **Downloads also take Overwrite**, to download again what you already have. Subscriptions don't
   offer it: on a subscription it replaces every video of the channel you already have, on every

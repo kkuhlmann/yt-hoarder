@@ -26,6 +26,7 @@ import { SubscriptionType } from "@/app/types/SubscriptionsOptions"
 import { useAuth } from "@/app/context/AuthContext"
 import { startJobPolling } from "@/app/jobStatusService"
 import { qualityLabel } from "./downloadOptions"
+import { NO_FILE_TYPE_LABELS, isNoFileType } from "@/app/lib/mediaScope"
 
 type SubscriptionsTableProps = {
   subscriptions: SubscriptionType[]
@@ -37,10 +38,12 @@ type SubscriptionsTableProps = {
   setSubscriptions: Dispatch<SetStateAction<SubscriptionType[]>>
 }
 
-const isTranscriptOnly = (sub: SubscriptionType) => sub.media_type === "TRANSCRIPT"
+const keepsNoMedia = (sub: SubscriptionType) => isNoFileType(sub.media_type)
+
+const typeLabel = (sub: SubscriptionType) => NO_FILE_TYPE_LABELS[sub.media_type] ?? sub.media_type
 
 const subscriptionQuality = (sub: SubscriptionType) =>
-  isTranscriptOnly(sub)
+  keepsNoMedia(sub)
     ? "--"
     : sub.audio_only
       ? qualityLabel(sub.audio_quality, true)
@@ -113,9 +116,10 @@ export function SubscriptionsTable({
       key: "offlineSync",
       title: "Keep offline",
       icon: ArrowPathIcon,
-      // A transcript-only subscription keeps no media, so there is nothing to sync.
+      // A transcript-only or stream-only subscription keeps no media, so there is
+      // nothing to sync.
       render: (sub) =>
-        isTranscriptOnly(sub) ? null : (
+        keepsNoMedia(sub) ? null : (
           <CollectionOfflineButton source={subscriptionSource(sub.id)} />
         ),
     },
@@ -246,12 +250,12 @@ export function SubscriptionsTable({
       mobile: "badge",
       renderMobile: (sub) => (
         <Badge variant="outline" className="text-[10px] font-mono">
-          {sub.media_type}
+          {typeLabel(sub)}
         </Badge>
       ),
       render: (sub) => (
         <Badge variant="outline" className="text-xs font-mono">
-          {sub.media_type}
+          {typeLabel(sub)}
         </Badge>
       ),
     },

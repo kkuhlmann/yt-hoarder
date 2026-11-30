@@ -29,7 +29,7 @@ describe("settings store", () => {
     expect(await store.loadPrefs()).toEqual(DEFAULT_PREFS)
 
     const prefs = {
-      download: { mediaType: "AUDIO", transcribe: true, videoQuality: "720P", audioQuality: "96K" },
+      download: { mediaType: "STREAM", transcribe: true, videoQuality: "720P", audioQuality: "96K" },
       subscribe: { mediaType: "TRANSCRIPT", transcribe: false, videoQuality: "BEST", audioQuality: "48K" },
       lastTab: "subscribe",
     } as const

@@ -1,3 +1,4 @@
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -7,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from logger import logger
 from models import (
+    NO_FILE_MEDIA_TYPES,
     DownloadJob,
     MediaDetails,
     MediaType,
@@ -31,6 +33,7 @@ from serializers import (
     serialize_download_job,
 )
 from tasks.sprites import ACTIVE_SPRITE_STATUSES
+from ytdlp.files import delete_thumbnail, kept_thumbnail_path, save_thumbnail, thumbnail_source_url
 from ytdlp.info import (
     EXTRACTION_UNAVAILABLE,
     build_not_ready_message,
@@ -873,22 +876,31 @@ def _load_existing_media(dtos: list[DownloadJobDTO]) -> dict[tuple[str, str | No
     return existing
 
 
-def _load_superseded_transcript_jobs(dtos: list[DownloadJobDTO]) -> set[tuple[int | None, str]]:
-    """(user_id, url) of the transcript-only jobs whose user already has the full media's
-    transcript to search, one query per user.
+_SUPERSEDED_MESSAGES = {
+    MediaType.TRANSCRIPT: 'Transcript already in your Transcripts view',
+    MediaType.STREAM: 'Already in your library',
+}
+
+
+def _load_superseded_jobs(
+    dtos: list[DownloadJobDTO],
+) -> set[tuple[int | None, str, MediaType]]:
+    """(user_id, url, media_type) of the no-file jobs whose user already has fuller media,
+    one query per user and type.
 
     Such a job is dropped without the cross-user grant _handle_existing_media would make:
-    the grant would put the transcript-only row back in front of a user who has replaced
-    it, on every subscription tick.
+    the grant would put the lesser row back in front of a user who has replaced it, on
+    every subscription tick.
     """
-    urls_by_user: dict[int | None, list[str]] = {}
+    urls_by_key: dict[tuple[int | None, MediaType], list[str]] = {}
     for dto in dtos:
-        if dto.media_type == MediaType.TRANSCRIPT:
-            urls_by_user.setdefault(dto.user_id, []).append(dto.url)
+        if dto.media_type in NO_FILE_MEDIA_TYPES:
+            key = (dto.user_id, MediaType(dto.media_type))
+            urls_by_key.setdefault(key, []).append(dto.url)
     return {
-        (user_id, url)
-        for user_id, urls in urls_by_user.items()
-        for url in md_repo.sync_get_urls_with_full_transcript(urls, user_id)
+        (user_id, url, media_type)
+        for (user_id, media_type), urls in urls_by_key.items()
+        for url in md_repo.sync_get_superseded_urls(urls, user_id, media_type)
     }
 
 
@@ -900,16 +912,16 @@ def filter_completed_downloads_impl(dl_jobs: list[dict] | None) -> list[dict]:
     """
     dtos = _normalize_jobs(dl_jobs or [])
     existing = _load_existing_media(dtos)
-    superseded = _load_superseded_transcript_jobs(dtos)
+    superseded = _load_superseded_jobs(dtos)
 
     filtered_dl_jobs = []
     for dto in dtos:
-        if (dto.user_id, dto.url) in superseded and dto.media_type == MediaType.TRANSCRIPT:
-            logger.debug(f'Skipping transcript-only {dto.url} - its full media is already indexed')
+        if (dto.user_id, dto.url, dto.media_type) in superseded:
+            logger.debug(f'Skipping {dto.media_type} {dto.url} - superseded by fuller media')
             tr_repo.sync_retire_placeholder(
                 dto.placeholder_task_id,
                 TaskStatus.SKIPPED,
-                'Transcript already in your Transcripts view',
+                _SUPERSEDED_MESSAGES[MediaType(dto.media_type)],
             )
             continue
 
@@ -1323,8 +1335,8 @@ def _handle_playlist_creation(dto: DownloadJobDTO) -> None:
     """
     if not (dto.playlist_name and dto.source_playlist_url):
         return
-    if dto.media_type == MediaType.TRANSCRIPT:
-        # Playlists are for playing; a transcript-only item has nothing to play.
+    if dto.media_type in NO_FILE_MEDIA_TYPES:
+        # Playlists play from files; a transcript-only or stream-only item has none.
         return
 
     from repositories import playlists as playlist_repo
@@ -1449,6 +1461,77 @@ def guard_resolving_placeholders(fn):
     return wrapper
 
 
+STREAM_ADDED_MESSAGE = 'Added for streaming'
+
+
+def _stream_thumbnail(dto: DownloadJobDTO, existing: str | None) -> str | None:
+    """The stream-only item's kept thumbnail: the one it has, else a fresh fetch.
+
+    A failed fetch returns None and the item completes without one; the card shows a
+    placeholder.
+    """
+    if existing and os.path.isfile(existing):
+        return existing
+    source = thumbnail_source_url(dto.url, None)
+    if not source:
+        return None
+    return save_thumbnail(source, kept_thumbnail_path(dto.url, MediaType.STREAM))
+
+
+def _finish_stream_only(dto: DownloadJobDTO) -> dict:
+    """End a stream-only item here, in populate: it has nothing to download or index.
+
+    No download job, so it never waits behind media on the downloads lane. Its record is
+    the adopted placeholder (or, for a subscription job, a fresh row) written straight to
+    COMPLETE, and a DownloadJob row is kept, since subscription sharing finds a
+    subscription's media through those.
+    """
+    media_type = MediaType.STREAM.value
+    superseded, media_details_id = _resolve_live_media_details_id(dto, media_type)
+    if superseded or media_details_id is None:
+        tr_repo.sync_retire_placeholder(
+            dto.placeholder_task_id, TaskStatus.SKIPPED, 'Could not resolve this video'
+        )
+        return {'message': 'Media details missing', 'skipped': True}
+
+    removed = tr_repo.sync_soft_delete_not_ready_tasks(dto.url, media_type)
+    if removed:
+        logger.info(f'Cleared {removed} stale NOT_READY task record(s) for {dto.url}')
+
+    md = md_repo.sync_get_media_details_by_url_and_media_type(dto.url, media_type)
+    existing_thumbnail = md.thumbnail_path if md else None
+    thumbnail = _stream_thumbnail(dto, existing_thumbnail)
+
+    placeholder = _resolvable_placeholder(dto)
+    task_id = placeholder.task_id if placeholder else str(uuid.uuid4())
+    record = create_task_record_from_job(task_id, TaskType.DOWNLOAD, dto)
+    record.status = TaskStatus.COMPLETE
+    record.status_message = STREAM_ADDED_MESSAGE
+    record.percent_complete = 100
+
+    record_id = md_repo.sync_finish_stream_only(
+        media_details_id,
+        placeholder_task_id=placeholder.task_id if placeholder else None,
+        record=record,
+        thumbnail_path=thumbnail,
+    )
+    if record_id is None:
+        logger.info(f'Standing down on {dto.url}: placeholder {task_id} is no longer RESOLVING')
+        if thumbnail and thumbnail != existing_thumbnail:
+            delete_thumbnail(thumbnail)
+        return {'message': 'Cancelled while resolving', 'skipped': True}
+
+    _persist_download_job_for_retry(dto, media_details_id, [])
+    publish_status_change(
+        task_id,
+        TaskStatus.COMPLETE.value,
+        STREAM_ADDED_MESSAGE,
+        user_id=dto.user_id,
+        fields={'title': record.title, 'channel': record.channel, 'percent_complete': 100},
+    )
+    return {'download_queued': False, 'transcript_queued': False, 'stream_added': True}
+
+
 def create_download_and_transcript_chains_impl(download_job: dict) -> dict:
     """
     Receives a filtered download job, creates task records,
@@ -1459,8 +1542,11 @@ def create_download_and_transcript_chains_impl(download_job: dict) -> dict:
 
     dto = deserialize_download_job(download_job)
 
+    if dto.media_type == MediaType.STREAM:
+        return _finish_stream_only(dto)
+
     # A transcript-only item keeps no media, so the storage limit doesn't apply to it.
-    if dto.media_type != MediaType.TRANSCRIPT and _check_storage_quota(dto.user_id, dto.url):
+    if dto.media_type not in NO_FILE_MEDIA_TYPES and _check_storage_quota(dto.user_id, dto.url):
         tr_repo.sync_retire_placeholder(
             dto.placeholder_task_id, TaskStatus.FAILED, 'Storage limit reached'
         )

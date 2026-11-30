@@ -51,8 +51,8 @@ that keeps faster-whisper out of the main process.
 - `Tag` unique per `(user_id, name)`; `MediaTag` unique per `(user_id, media_details_id, tag_id)`
 - `MediaRating` one per `(user_id, media_details_id)`, 1–5 enforced by a CHECK constraint
 - `MediaAccess` carries a source type: DIRECT, PLAYLIST, SUBSCRIPTION
-- `MediaType` has a third value, `TRANSCRIPT`, for media indexed but never kept (see *Transcript-only media*); `LIBRARY_MEDIA_TYPES` is the other two
-- `Subscription` unique per `(url, string_match, media_type, user_id)` — `media_type`, not `audio_only`, since a transcript-only subscription is `audio_only` without being an audio one. Editing `audio_only` moves `media_type` with it; a TRANSCRIPT subscription's mode is fixed
+- `MediaType` has two no-file values (`NO_FILE_MEDIA_TYPES`): `TRANSCRIPT`, for media indexed but never kept (see *Transcript-only media*), and `STREAM`, for media kept only to watch through YouTube (see *Stream-only media*). `LIBRARY_MEDIA_TYPES` is the other two, and is what the Downloads view lists
+- `Subscription` unique per `(url, string_match, media_type, user_id)` — `media_type`, not `audio_only`, since a transcript-only subscription is `audio_only` without being an audio one. Editing `audio_only` moves `media_type` with it; a TRANSCRIPT or STREAM subscription's mode is fixed
 - `User` also holds the recovery columns: `password_reset_requested_at`, `must_change_password`, `password_changed_at`, `recovery_code_hash`, `recovery_code_expires_at`; and the play-history switch, `keep_play_history` and `play_history_cleared_at`
 - `PlaySession` is one row per play (a rewatch is a new row), unique on the client-made `session_uuid`. Its media FK is `SET NULL` with a title/channel/type/duration snapshot, so history outlives a hard delete; `imported` rows, seeded from `playback_state`, carry a date but no listening time. `PlaybackState` stays the resume position — see `.claude/rules/backend-domains.md`
 
@@ -126,7 +126,7 @@ Details in `.claude/rules/mcp.md`.
 
 **Storage limits:** `User.storage_limit_bytes` (nullable, None = unlimited), set via
 `PUT /auth/users/{user_id}/storage-limit`, measured from actual files owned by the user.
-Transcript-only items are exempt at all three checks (router, populate, download job): they keep no file.
+Transcript-only and stream-only items are exempt at every check (router, populate, download job): they keep no file.
 
 **Password Recovery** — no email integration exists; every path is trust- or filesystem-based
 (`/auth/forgot-password`, admin recovery via a single-use code in `/data/admin-recovery.txt`, and the
@@ -260,8 +260,8 @@ with transcript blocks and no file. **It is a media type rather than a flag on p
 key — `uq_media_details_url_type`, `ix_task_records_active_unique`, the subscription filter's
 `(url, media_type)` lookup — already includes `media_type`, so a transcript-only row can never make a
 later real AUDIO/VIDEO download of the same URL look done, and two users indexing one channel share
-one row through the ordinary cross-user grant. The library lists `LIBRARY_MEDIA_TYPES`; transcript
-search and MCP span every type.
+one row through the ordinary cross-user grant. The Downloads view lists `LIBRARY_MEDIA_TYPES`; the
+All view (`all_types=true`), transcript search and MCP span every type.
 
 The chain is the ordinary DOWNLOAD → TRANSCRIPT pair. The download job only **stages** — YouTube
 captions, else the smallest *English* audio stream for Whisper — under `{audio_path}/.transcript-only/{url_hash}.*`,
@@ -285,6 +285,29 @@ them, and an owner can't lose `owner_id` — which is also why the subscription 
 *without* the cross-user grant it makes for everything else. Details in
 `.claude/rules/backend-domains.md`; the frontend's single media page (no modal) is in
 `.claude/rules/frontend.md`.
+
+## Stream-only media
+
+A `MediaType.STREAM` item keeps a `MediaDetails` row (metadata and a kept thumbnail) and nothing
+else: no file, no transcript, no sprites. It is watched on the embed page, like a transcript-only
+item, and is a media type for the same dedup reason.
+
+**It has no download job.** `create_download_and_transcript_chains_impl` hands it to
+`_finish_stream_only` (`tasks/media.py`), which ends it inside the populate job, on the default lane:
+a DOWNLOAD job would queue behind hours of media on the 1-wide downloads lane, and need a STREAM
+branch in every hook. `sync_finish_stream_only` writes the record and the row COMPLETE in **one
+transaction**: the RESOLVING placeholder (guarded on still being RESOLVING, so a cancel during
+resolution wins) or, for a subscription job, a fresh COMPLETE record. A crash before the commit leaves
+the placeholder RESOLVING for startup recovery to re-run populate. It still writes a `DownloadJob`
+row, since subscription sharing finds a subscription's media through those. `run_download_job` and
+the retry path refuse a STREAM record, in case one is ever dispatched.
+
+**A fuller row supersedes it at query time, per viewer**, through the same builder as transcript-only
+items (`_supersedes`): any **COMPLETE** AUDIO, VIDEO or TRANSCRIPT row of the URL the user can see.
+Only COMPLETE, so an upgrade still downloading, or one that failed, leaves the item watchable.
+`POST /ytdl/` 409s a STREAM request that would be hidden on arrival, and the subscription filter
+drops such jobs without the grant, as for transcripts. The frontend's upgrade actions
+(`lib/mediaUpgrade.ts`) are plain `POST /ytdl/` requests of the same URL under the fuller type.
 
 ## yt-dlp Configuration
 

@@ -15,6 +15,7 @@ import {
   MagnifyingGlassIcon,
   MoonIcon,
   DocumentTextIcon,
+  SignalIcon,
 } from "@heroicons/react/20/solid"
 import {
   ExclamationTriangleIcon as ExclamationTriangleOutlineIcon,
@@ -63,17 +64,22 @@ const TASK_TYPE_BADGE: Record<string, string> = {
   SPRITE_GENERATION: "SPR",
 }
 
-/** The task type, marked when it belongs to a transcript-only item's chain. */
-const TaskTypeBadge = ({ task, className }: { task: TaskRecord; className: string }) => (
-  <Badge
-    variant="outline"
-    className={`font-mono gap-1 ${className}`}
-    title={task.media_type === "TRANSCRIPT" ? "Transcript only: no media is kept" : undefined}
-  >
-    {TASK_TYPE_BADGE[task.task_type ?? ""] ?? task.task_type}
-    {task.media_type === "TRANSCRIPT" && <DocumentTextIcon className="h-3 w-3" />}
-  </Badge>
-)
+const NO_FILE_MARKS: Record<string, { icon: typeof DocumentTextIcon; title: string }> = {
+  TRANSCRIPT: { icon: DocumentTextIcon, title: "Transcript only: no media is kept" },
+  STREAM: { icon: SignalIcon, title: "Stream only: nothing is downloaded" },
+}
+
+/** The task type, marked when it belongs to a transcript-only or stream-only item. */
+const TaskTypeBadge = ({ task, className }: { task: TaskRecord; className: string }) => {
+  const mark = NO_FILE_MARKS[task.media_type ?? ""]
+  const MarkIcon = mark?.icon
+  return (
+    <Badge variant="outline" className={`font-mono gap-1 ${className}`} title={mark?.title}>
+      {TASK_TYPE_BADGE[task.task_type ?? ""] ?? task.task_type}
+      {MarkIcon && <MarkIcon className="h-3 w-3" />}
+    </Badge>
+  )
+}
 
 // `sleeping` is a display state layered over IN_PROGRESS, not a TaskStatus: the row really
 // is running, it just hasn't started transferring yet (tasks/downloads.py _rate_limit_sleep).

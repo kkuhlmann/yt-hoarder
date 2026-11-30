@@ -1,4 +1,5 @@
 import type { RefObject } from "react"
+import { isNoFileType } from "@/app/lib/mediaScope"
 
 /** `GET /media-details/{id}/transcript`. */
 export type TranscriptDocument = {
@@ -54,8 +55,8 @@ export type PageKind = "video" | "audio" | "embed"
 
 /**
  * Which media page an item opens on. A downloaded file plays from the app; anything
- * without one (a transcript-only item, deleted media that kept its transcript) gets the
- * embed page, which shows YouTube or, for another site, a link out. `file_path` absent
+ * without one (a transcript-only or stream-only item, deleted media that kept its
+ * transcript) gets the embed page, which shows YouTube or, for another site, a link out. `file_path` absent
  * means the caller doesn't know it (a search hit), and a COMPLETE row has one.
  */
 export function pageKindFor(media: {
@@ -64,7 +65,7 @@ export function pageKindFor(media: {
   file_path?: string | null
 }): PageKind {
   const noFile =
-    media.media_type === "TRANSCRIPT" ||
+    isNoFileType(media.media_type) ||
     (media.status !== undefined && media.status !== "COMPLETE") ||
     media.file_path === null
   if (noFile) return "embed"

@@ -40,7 +40,7 @@ export const DEFAULT_PREFS: Prefs = {
   lastTab: "download",
 }
 
-const MEDIA_CHOICES: readonly MediaChoice[] = ["VIDEO", "AUDIO", "TRANSCRIPT"]
+const MEDIA_CHOICES: readonly MediaChoice[] = ["VIDEO", "AUDIO", "TRANSCRIPT", "STREAM"]
 
 type StorageArea = {
   get(keys: string[]): Promise<Record<string, unknown>>

@@ -3,6 +3,8 @@
 import { useState } from "react"
 import {
   RectangleStackIcon,
+  ArrowDownTrayIcon,
+  SignalIcon,
   DocumentTextIcon,
   ForwardIcon,
   TrashIcon,
@@ -10,41 +12,74 @@ import {
   CheckIcon,
 } from "@heroicons/react/20/solid"
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover"
-import { TRANSCRIPTS_SCOPE } from "@/app/lib/mediaScope"
+import { ALL_SCOPE, STREAM_SCOPE, TRANSCRIPTS_SCOPE } from "@/app/lib/mediaScope"
 
-export type MediaScope = "COMPLETE" | typeof TRANSCRIPTS_SCOPE | "SKIPPED" | "DELETED"
+export type MediaScope =
+  | typeof ALL_SCOPE
+  | "COMPLETE"
+  | typeof STREAM_SCOPE
+  | typeof TRANSCRIPTS_SCOPE
+  | "SKIPPED"
+  | "DELETED"
 
 type ScopeMeta = {
   label: string
   icon: typeof RectangleStackIcon
-  /** Trigger classes while this scope is selected. COMPLETE is the resting state, so it stays neutral. */
+  /** The trigger's tooltip. */
+  title: string
+  /** Trigger classes while this scope is selected. ALL is the resting state, so it stays neutral. */
   triggerClass: string
 }
 
+const NEUTRAL = "bg-bg-surface text-text-muted hover:text-text-secondary border border-border"
+
 const SCOPES: Record<MediaScope, ScopeMeta> = {
-  COMPLETE: {
-    label: "Library",
+  ALL: {
+    label: "All",
     icon: RectangleStackIcon,
-    triggerClass: "bg-bg-surface text-text-muted hover:text-text-secondary border border-border",
+    title: "Viewing everything in your library",
+    triggerClass: NEUTRAL,
+  },
+  COMPLETE: {
+    label: "Downloads",
+    icon: ArrowDownTrayIcon,
+    title: "Viewing downloaded media",
+    triggerClass: NEUTRAL,
+  },
+  STREAM: {
+    label: "Stream only",
+    icon: SignalIcon,
+    title: "Viewing videos kept to stream, with nothing downloaded",
+    triggerClass: "bg-matrix/10 text-matrix border border-matrix/30",
   },
   TRANSCRIPTS: {
     label: "Transcripts",
     icon: DocumentTextIcon,
+    title: "Viewing everything with a transcript",
     triggerClass: "bg-matrix/10 text-matrix border border-matrix/30",
   },
   SKIPPED: {
     label: "Skipped",
     icon: ForwardIcon,
+    title: "Viewing skipped downloads",
     triggerClass: "bg-status-warning/20 text-status-warning border border-status-warning/30",
   },
   DELETED: {
     label: "Deleted",
     icon: TrashIcon,
+    title: "Viewing deleted downloads",
     triggerClass: "bg-status-error/20 text-status-error border border-status-error/30",
   },
 }
 
-const ORDER: MediaScope[] = ["COMPLETE", TRANSCRIPTS_SCOPE, "SKIPPED", "DELETED"]
+const ORDER: MediaScope[] = [
+  ALL_SCOPE,
+  "COMPLETE",
+  STREAM_SCOPE,
+  TRANSCRIPTS_SCOPE,
+  "SKIPPED",
+  "DELETED",
+]
 
 function isScope(value: string): value is MediaScope {
   return value in SCOPES
@@ -65,8 +100,8 @@ export function ScopeSelector({
   onChange: (next: MediaScope) => void
 }) {
   const [open, setOpen] = useState(false)
-  const scope = isScope(value) ? value : "COMPLETE"
-  const { label, icon: Icon, triggerClass } = SCOPES[scope]
+  const scope = isScope(value) ? value : ALL_SCOPE
+  const { label, icon: Icon, title, triggerClass } = SCOPES[scope]
 
   const select = (next: MediaScope) => {
     onChange(next)
@@ -78,7 +113,7 @@ export function ScopeSelector({
       <PopoverTrigger asChild>
         <button
           className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md text-xs font-mono transition-colors ${triggerClass}`}
-          title={scope === TRANSCRIPTS_SCOPE ? "Viewing everything with a transcript" : `Viewing ${label.toLowerCase()} media`}
+          title={title}
         >
           <Icon className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{label}</span>

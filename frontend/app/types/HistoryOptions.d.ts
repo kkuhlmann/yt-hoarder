@@ -4,7 +4,7 @@ export interface PlaySessionRecord {
   media_details_id: number | null
   title: string | null
   channel: string | null
-  media_type: "AUDIO" | "VIDEO" | "TRANSCRIPT"
+  media_type: "AUDIO" | "VIDEO" | "TRANSCRIPT" | "STREAM"
   duration: number | null
   started_at: string
   ended_at: string

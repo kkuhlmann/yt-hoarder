@@ -12,7 +12,12 @@ export const TOKEN_PREFIX = "ytdlh_"
 export const MIN_SERVER_VERSION = "0.3.0"
 export const REQUEST_TIMEOUT_MS = 15_000
 
-export type MediaChoice = "VIDEO" | "AUDIO" | "TRANSCRIPT"
+export type MediaChoice = "VIDEO" | "AUDIO" | "TRANSCRIPT" | "STREAM"
+
+/** Choices that download media, and so take a quality and an optional transcript. */
+export function keepsMedia(choice: MediaChoice): boolean {
+  return choice === "VIDEO" || choice === "AUDIO"
+}
 
 /** What a download and a subscription choose alike. */
 export type MediaOptions = {
@@ -75,8 +80,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function mediaFields(options: MediaOptions): Record<string, unknown> {
   return {
     media_type: options.mediaType,
-    audio_only: options.mediaType !== "VIDEO",
-    generate_transcript: options.mediaType === "TRANSCRIPT" || options.transcribe,
+    audio_only: options.mediaType === "AUDIO" || options.mediaType === "TRANSCRIPT",
+    generate_transcript:
+      options.mediaType === "TRANSCRIPT" || (keepsMedia(options.mediaType) && options.transcribe),
     download_quality: options.videoQuality,
     audio_quality: options.audioQuality,
   }
@@ -181,7 +187,7 @@ function storageLimitMessage(body: unknown): string | null {
   }
   return (
     `Storage limit reached: ${formatBytes(used)} of ${formatBytes(limit)} used. ` +
-    "Transcript-only downloads don't count toward it."
+    "Transcript-only and stream-only items don't count toward it."
   )
 }
 

@@ -98,3 +98,20 @@ describe("MediaBulkActions in the Library", () => {
     expect(screen.getByLabelText(/Keep transcripts/)).toBeDefined()
   })
 })
+
+describe("MediaBulkActions in the All view", () => {
+  const STREAM_ONLY = row(4, "STREAM", "COMPLETE")
+
+  it("keeps stream-only items out of playlists", () => {
+    renderBulk([LIBRARY, STREAM_ONLY], "ALL")
+
+    expect(screen.queryByRole("button", { name: "Add to Playlist" })).toBeNull()
+  })
+
+  it("offers no transcript to keep when nothing selected was downloaded", () => {
+    renderBulk([STREAM_ONLY, TRANSCRIPT_ONLY], "ALL")
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete (2)" }))
+    expect(screen.queryByLabelText(/Keep transcripts/)).toBeNull()
+  })
+})

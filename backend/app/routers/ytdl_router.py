@@ -8,7 +8,16 @@ from sqlalchemy.exc import IntegrityError
 
 from dependencies import get_cookie_or_extension_user_id
 from logger import logger
-from models import DownloadJob, JobType, MediaDetails, MediaType, TaskRecord, TaskStatus, TaskType
+from models import (
+    NO_FILE_MEDIA_TYPES,
+    DownloadJob,
+    JobType,
+    MediaDetails,
+    MediaType,
+    TaskRecord,
+    TaskStatus,
+    TaskType,
+)
 from orchestrator import DIRECT_DOWNLOAD_PIPELINE_JOB, JobSpec, orch
 from progress_publisher import publish_status_change
 from repositories import download_jobs as dj_repo
@@ -31,6 +40,13 @@ DELETED_RETRY_MESSAGE = 'Video was previously deleted — retry with overwrite t
 ALREADY_TRANSCRIBED_MESSAGE = (
     "You already have this video's transcript: it is in your Transcripts view and searchable."
 )
+
+ALREADY_IN_LIBRARY_MESSAGE = 'You already have this video in your library.'
+
+_SUPERSEDED_MESSAGES = {
+    MediaType.TRANSCRIPT: ALREADY_TRANSCRIBED_MESSAGE,
+    MediaType.STREAM: ALREADY_IN_LIBRARY_MESSAGE,
+}
 
 CANCELLED_RETRY_MESSAGE = (
     'A cancelled download for this video still holds its place in the queue. '
@@ -78,26 +94,25 @@ def _canonical_job_url(dl_job_dict: dict) -> str:
     return normalize_video_url(url)
 
 
-async def _refuse_superseded_transcript_only(
-    dl_job: DownloadRequest, url: str, user_id: int
-) -> None:
-    """409 a transcript-only request for a video whose full media the user already searches.
+async def _refuse_superseded(dl_job: DownloadRequest, url: str, user_id: int) -> None:
+    """409 a transcript-only or stream-only request the user's fuller media already covers.
 
-    Indexing it again would only duplicate every search hit. A playlist URL is checked per
-    video instead, by filter_completed_downloads.
+    The new row would be hidden from them the moment it existed. A playlist URL is checked
+    per video instead, by filter_completed_downloads.
     """
-    if dl_job.media_type != MediaType.TRANSCRIPT or dl_job.download_playlist:
+    if dl_job.media_type not in _SUPERSEDED_MESSAGES or dl_job.download_playlist:
         return
-    if await md_repo.has_full_transcript(url, user_id):
+    if await md_repo.is_superseded_for(url, user_id, dl_job.media_type):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={'message': ALREADY_TRANSCRIBED_MESSAGE},
+            detail={'message': _SUPERSEDED_MESSAGES[dl_job.media_type]},
         )
 
 
 async def _enforce_storage_quota(user_id: int, media_type: MediaType | None) -> None:
-    # A transcript-only item keeps no media, so the storage limit doesn't apply to it.
-    if media_type == MediaType.TRANSCRIPT:
+    # A transcript-only or stream-only item keeps no media, so the storage limit doesn't
+    # apply to it.
+    if media_type in NO_FILE_MEDIA_TYPES:
         return
     user = await user_repo.get_user_by_id(user_id)
     if user is None or user.storage_limit_bytes is None:
@@ -129,7 +144,7 @@ async def download_media(
     url = dl_job_dict.get('url')
     media_type = dl_job_dict.get('media_type')
 
-    await _refuse_superseded_transcript_only(dl_job, url, user_id)
+    await _refuse_superseded(dl_job, url, user_id)
 
     existing_task = await tr_repo.find_one(
         {
@@ -184,7 +199,10 @@ async def download_media(
         else:
             if not dl_job_dict.get('overwrite', False):
                 message = (
-                    f'Set overwrite to re-download media. Current status: {existing_md.status}'
+                    ALREADY_IN_LIBRARY_MESSAGE
+                    if existing_md.media_type == MediaType.STREAM
+                    and existing_md.status == TaskStatus.COMPLETE
+                    else f'Set overwrite to re-download media. Current status: {existing_md.status}'
                 )
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -199,7 +217,10 @@ async def download_media(
     # task record plus a 409 whose message the frontend turns into a toast.
     if not dl_job_dict.get('overwrite', False):
         deleted_md = await md_repo.get_deleted_media_by_url_type_owner(url, media_type, user_id)
-        if deleted_md is not None:
+        if deleted_md is not None and deleted_md.media_type == MediaType.STREAM:
+            # Nothing was downloaded, so there is nothing for overwrite to opt into losing.
+            dl_job_dict['overwrite'] = True
+        elif deleted_md is not None:
             failed_task_id = await _record_deleted_download_attempt(dl_job, deleted_md, user_id)
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

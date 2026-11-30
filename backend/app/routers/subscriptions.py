@@ -19,7 +19,7 @@ from repositories import sharing as sharing_repo
 from repositories import subscription_access as sa_repo
 from repositories import subscriptions as sub_repo
 from routers.sharing_routes import SharingConfig, register_sharing_routes
-from schemas import SubscriptionDTO, apply_transcript_only_defaults
+from schemas import SubscriptionDTO, apply_media_type_defaults
 from serializers import serialize_subscription
 
 router = APIRouter()
@@ -67,7 +67,7 @@ async def add_subscription(
     # discriminator and must be set.
     if subscription.media_type is None:
         subscription.media_type = MediaType.AUDIO if subscription.audio_only else MediaType.VIDEO
-    apply_transcript_only_defaults(subscription)
+    apply_media_type_defaults(subscription)
 
     if (
         sub_check := await sub_repo.get_subscription_by_details(

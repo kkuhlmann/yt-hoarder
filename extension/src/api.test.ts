@@ -43,6 +43,9 @@ describe("request bodies", () => {
     ["AUDIO", false, true, false],
     ["AUDIO", true, true, true],
     ["TRANSCRIPT", false, true, true],
+    ["STREAM", false, false, false],
+    // A stream-only item downloads nothing, so there is nothing to transcribe either.
+    ["STREAM", true, false, false],
   ] as const)("download as %s (transcribe=%s)", (mediaType, transcribe, audioOnly, generate) => {
     expect(
       downloadBody({
@@ -208,7 +211,7 @@ describe("describeError", () => {
       },
     }
     expect(describeError(reply(403, body))).toBe(
-      "Storage limit reached: 10 GB of 10 GB used. Transcript-only downloads don't count toward it."
+      "Storage limit reached: 10 GB of 10 GB used. Transcript-only and stream-only items don't count toward it."
     )
   })
 

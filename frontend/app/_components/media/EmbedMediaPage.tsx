@@ -7,6 +7,7 @@ import { LoadingSpinner } from "@/app/_components/LoadingSpinner"
 import { EmbedClipControls } from "@/app/_components/media/EmbedClipControls"
 import { MediaInfo } from "@/app/_components/media/MediaInfo"
 import { MediaPage } from "@/app/_components/media/MediaPage"
+import { UpgradeMediaControls } from "@/app/_components/media/UpgradeMedia"
 import { YouTubeEmbed } from "@/app/_components/transcript/YouTubeEmbed"
 import {
   resumePosition,
@@ -20,9 +21,11 @@ import { useMediaPlayer } from "@/app/context/MediaPlayerContext"
 import { useOffline } from "@/app/context/OfflineContext"
 
 /**
- * The page for an item with no file to play: a transcript-only item, or deleted media
- * that kept its transcript. It plays through the YouTube embed (or, for another site,
- * links out), and the transcript is always shown, since it is the point of the page.
+ * The page for an item with no file to play: a transcript-only or stream-only item, or
+ * deleted media that kept its transcript. It plays through the YouTube embed (or, for
+ * another site, links out). The transcript is always shown, since it is the point of the
+ * page, except for a stream-only item, which has none. A COMPLETE no-file item also offers
+ * to download (or index) itself.
  */
 export function EmbedMediaPage({
   target,
@@ -97,6 +100,7 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
   }
 
   const canClip = doc?.youtube_id != null && !offlineMode
+  const streamOnly = doc?.media.media_type === "STREAM"
 
   const rate = async (rating: number | null) => {
     if (!doc) return
@@ -116,7 +120,7 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
       onReturn={onReturn}
       currentTime={currentTime}
       onSeek={seek}
-      alwaysShowTranscript
+      alwaysShowTranscript={!streamOnly}
     >
       {failed ? (
         <p className="text-sm text-status-error">This item couldn&apos;t be loaded.</p>
@@ -135,7 +139,9 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
             />
           ) : (
             <p className="text-sm text-text-muted">
-              This source can&apos;t be played here. Pick a passage to open it there.
+              {streamOnly
+                ? "This source can't be played here. Open it at its source below."
+                : "This source can't be played here. Pick a passage to open it there."}
             </p>
           )}
           {offerStartOver && (
@@ -175,6 +181,9 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
             rating={doc.media.status === "COMPLETE" ? doc.media.rating : undefined}
             onRate={rate}
           />
+          {!offlineMode && doc.media.status === "COMPLETE" && (
+            <UpgradeMediaControls item={doc.media} />
+          )}
         </>
       )}
     </MediaPage>

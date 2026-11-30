@@ -48,6 +48,7 @@ describe("pageKindFor", () => {
     // A search hit carries no file_path; a COMPLETE library row has a file.
     [{ media_type: "VIDEO", status: "COMPLETE" }, "video"],
     [{ media_type: "TRANSCRIPT", status: "COMPLETE" }, "embed"],
+    [{ media_type: "STREAM", status: "COMPLETE" }, "embed"],
     [{ media_type: "VIDEO", status: "DELETED" }, "embed"],
     [{ media_type: "AUDIO", status: "COMPLETE", file_path: null }, "embed"],
   ])("opens %o on the %s page", (media, kind) => {

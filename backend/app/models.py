@@ -37,11 +37,17 @@ class MediaType(str, Enum):
     # ix_task_records_active_unique, the subscription filter) already includes media_type, so it
     # never blocks a later real AUDIO/VIDEO download of the same URL.
     TRANSCRIPT = 'TRANSCRIPT'
+    # Kept only as metadata and a thumbnail, watched through the YouTube embed: no file, no
+    # transcript, no sprites. A type for the same dedup reason as TRANSCRIPT.
+    STREAM = 'STREAM'
 
 
-# What the library lists. TRANSCRIPT rows are reachable only through the Transcripts view,
-# search and MCP.
+# The Downloads view: media with a kept file. Every other type is reached through its own view,
+# the All view, search or MCP.
 LIBRARY_MEDIA_TYPES = (MediaType.AUDIO, MediaType.VIDEO)
+NO_FILE_MEDIA_TYPES = (MediaType.TRANSCRIPT, MediaType.STREAM)
+# A STREAM row is hidden once its viewer has any of these, COMPLETE, for the same URL.
+STREAM_SUPERSEDING_TYPES = (MediaType.AUDIO, MediaType.VIDEO, MediaType.TRANSCRIPT)
 
 
 class JobType(str, Enum):

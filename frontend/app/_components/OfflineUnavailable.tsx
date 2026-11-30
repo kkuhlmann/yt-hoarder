@@ -22,7 +22,7 @@ export function OfflineUnavailable({ label }: { label: string }) {
         {label} isn&apos;t available in offline mode.
       </p>
       <p className="font-mono text-xs text-text-muted">
-        Your downloaded media is still on the Downloads tab.
+        Your downloaded media is still on the Library tab.
       </p>
       <button
         type="button"

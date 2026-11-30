@@ -122,7 +122,7 @@ def save_thumbnail(image_url: str, dest: str) -> str | None:
 
 
 def thumbnail_source_url(url: str, info: dict | None) -> str | None:
-    """Where a transcript-only item's thumbnail comes from.
+    """Where a transcript-only or stream-only item's thumbnail comes from.
 
     For YouTube, the 480x360 hqdefault: every video has one, it is a tenth the size of
     the maxres image yt-dlp prefers, and grid cards never show more than ~250px of it.
@@ -135,10 +135,11 @@ def thumbnail_source_url(url: str, info: dict | None) -> str | None:
 
 
 def kept_thumbnail_path(url: str, media_type: MediaType) -> str:
-    """Where the thumbnail of an item with a transcript but no media file is kept.
+    """Where the thumbnail of an item with no media file is kept: one whose transcript
+    outlived it, or a transcript-only or stream-only item.
 
-    Keyed like uq_media_details_url_type, so a deleted video and a transcript-only item
-    of the same URL never share a file.
+    Keyed like uq_media_details_url_type, so a deleted video and a transcript-only or
+    stream-only item of the same URL never share a file.
     """
     return os.path.join(
         kept_thumbnails_dir(), f'{get_url_hash(url)}.{MediaType(media_type).value.lower()}.jpg'

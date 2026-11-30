@@ -7,9 +7,10 @@ import { Input } from "@/components/ui/input"
 import {
   QUALITY_OPTIONS,
   AUDIO_QUALITY_OPTIONS,
+  MediaModeSelector,
   OptionToggle,
-  TRANSCRIPT_ONLY_HINT,
-  formMediaType,
+  formMediaFields,
+  keepsMedia,
 } from "./downloadOptions"
 import { isValidSubscriptionUrl } from "../utils"
 import toast from "react-hot-toast"
@@ -90,7 +91,7 @@ export function AddSubscriptionButton({
     axios
       .post(apiUrl("/subscriptions"), {
         ...options,
-        media_type: formMediaType(options),
+        ...formMediaFields(options.mode),
       })
       .then((response) => {
         if (response.status === 201) {
@@ -196,23 +197,10 @@ export function AddSubscriptionButton({
           step="0.5"
         />
 
-        <OptionToggle
-          label="Transcript Only"
-          title={TRANSCRIPT_ONLY_HINT}
-          checked={options.transcript_only}
-          onChange={() =>
-            setOptions({ ...options, transcript_only: !options.transcript_only })
-          }
+        <MediaModeSelector
+          value={options.mode}
+          onChange={(mode) => setOptions({ ...options, mode })}
         />
-        {!options.transcript_only && (
-          <OptionToggle
-            label="Audio Only"
-            checked={options.audio_only}
-            onChange={() =>
-              setOptions({ ...options, audio_only: !options.audio_only })
-            }
-          />
-        )}
         <OptionToggle
           label="Overwrite"
           checked={options.overwrite}
@@ -220,7 +208,7 @@ export function AddSubscriptionButton({
             setOptions({ ...options, overwrite: !options.overwrite })
           }
         />
-        {!options.transcript_only && (
+        {keepsMedia(options.mode) && (
           <OptionToggle
             label="Transcript"
             checked={options.generate_transcript}
@@ -232,7 +220,7 @@ export function AddSubscriptionButton({
             }
           />
         )}
-        {!options.transcript_only && !options.audio_only && (
+        {options.mode === "VIDEO" && (
           <select
             value={options.download_quality}
             onChange={(e) =>
@@ -247,7 +235,7 @@ export function AddSubscriptionButton({
             ))}
           </select>
         )}
-        {!options.transcript_only && options.audio_only && (
+        {options.mode === "AUDIO" && (
           <select
             value={options.audio_quality}
             onChange={(e) =>

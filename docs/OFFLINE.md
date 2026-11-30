@@ -86,7 +86,7 @@ With both requirements met:
 
 ## What works offline
 
-**Offline mode is for playing what you have downloaded, and nothing else.** The Downloads tab shows
+**Offline mode is for playing what you have downloaded, and nothing else.** The Library tab shows
 the saved items with search, tag and rating filters and sorting; the Playlists tab shows every
 playlist that contains at least one downloaded item, with just those items, in playlist order, ready
 to play or shuffle. Everything that needs the server waits until you switch back: new downloads,

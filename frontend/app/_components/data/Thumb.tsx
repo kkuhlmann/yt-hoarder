@@ -1,17 +1,27 @@
 "use client"
 
 import { useState } from "react"
-import { DocumentTextIcon, FilmIcon, MusicalNoteIcon } from "@heroicons/react/20/solid"
+import { DocumentTextIcon, FilmIcon, MusicalNoteIcon, SignalIcon } from "@heroicons/react/20/solid"
 
 import { apiUrl } from "@/app/lib/api"
 import { mediaApi } from "@/app/lib/mediaApi"
 
+const TYPE_ICONS: Record<string, typeof FilmIcon> = {
+  AUDIO: MusicalNoteIcon,
+  TRANSCRIPT: DocumentTextIcon,
+  STREAM: SignalIcon,
+}
+
+/** The icon standing for a media type; video, and anything unknown, is film. */
+export function MediaTypeIcon({ mediaType, className }: { mediaType?: string; className?: string }) {
+  const Icon = TYPE_ICONS[mediaType ?? ""] ?? FilmIcon
+  return <Icon className={className} />
+}
+
 export function ThumbPlaceholder({ mediaType }: { mediaType?: string }) {
-  const Icon =
-    mediaType === "AUDIO" ? MusicalNoteIcon : mediaType === "TRANSCRIPT" ? DocumentTextIcon : FilmIcon
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-linear-to-br from-bg-surface to-bg-base">
-      <Icon className="h-10 w-10 text-text-muted/40" />
+      <MediaTypeIcon mediaType={mediaType} className="h-10 w-10 text-text-muted/40" />
     </div>
   )
 }

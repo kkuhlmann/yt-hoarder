@@ -15,6 +15,9 @@ from database import db
 from local_time import local_bounds_utc, local_ts
 from logger import logger
 from models import (
+    LIBRARY_MEDIA_TYPES,
+    NO_FILE_MEDIA_TYPES,
+    STREAM_SUPERSEDING_TYPES,
     MediaAccess,
     MediaDetails,
     MediaRating,
@@ -23,6 +26,7 @@ from models import (
     PlaybackState,
     PlaySession,
     Tag,
+    TaskRecord,
     TaskStatus,
     TranscriptBlock,
     utc_now,
@@ -198,24 +202,46 @@ def _accessible_to(user_id: int, media):
     return or_(media.owner_id == user_id, media.id.in_(shared))
 
 
-def _not_superseded_condition(user_id: int):
-    """Hide a transcript-only row once the user can search the same URL's full media.
+def _supersedes(full, lesser_type: MediaType):
+    """What makes `full` (MediaDetails or an alias) supersede a `lesser_type` row of its URL.
 
-    A full row counts only when it has transcript blocks, so a downloaded video still
-    awaiting its transcript leaves the transcript-only entry visible meanwhile, and one
-    deleted without keeping its transcript brings the entry back. Decided per viewer,
-    since the full media may be shared with one user and not another.
+    A transcript-only row gives way to downloaded media the user can search, so only a full
+    row with transcript blocks counts: a downloaded video still awaiting its transcript
+    leaves the entry visible meanwhile, and one deleted without keeping its transcript
+    brings it back. A stream-only row gives way to anything COMPLETE that keeps more of the
+    video, so an upgrade still in flight, or one that failed, leaves the item watchable.
+    URL and access are the caller's to add.
+    """
+    if lesser_type == MediaType.TRANSCRIPT:
+        return and_(
+            full.media_type.in_(LIBRARY_MEDIA_TYPES),
+            exists().where(TranscriptBlock.media_details_id == full.id),
+        )
+    return and_(
+        full.media_type.in_(STREAM_SUPERSEDING_TYPES),
+        full.status == TaskStatus.COMPLETE,
+    )
+
+
+def _not_superseded_condition(user_id: int):
+    """Hide a transcript-only or stream-only row the user has superseded (see _supersedes).
+
+    Decided per viewer, since the fuller media may be shared with one user and not another.
     """
     full = aliased(MediaDetails)
     superseded = exists().where(
         and_(
             full.url == MediaDetails.url,
-            full.media_type != MediaType.TRANSCRIPT,
             _accessible_to(user_id, full),
-            exists().where(TranscriptBlock.media_details_id == full.id),
+            or_(
+                *(
+                    and_(MediaDetails.media_type == lesser, _supersedes(full, lesser))
+                    for lesser in NO_FILE_MEDIA_TYPES
+                )
+            ),
         )
     )
-    return or_(MediaDetails.media_type != MediaType.TRANSCRIPT, ~superseded)
+    return or_(MediaDetails.media_type.not_in(NO_FILE_MEDIA_TYPES), ~superseded)
 
 
 def _build_media_conditions(
@@ -276,9 +302,9 @@ def _build_media_conditions(
     neither a play nor a resume position for. Both follow the viewer even in the admin
     all-users view, as tags and ratings do.
 
-    A user-scoped query always drops transcript-only rows the user has superseded with
-    the full media (_not_superseded_condition). The admin all-users view (user_id None)
-    shows every row, duplicates included.
+    A user-scoped query always drops transcript-only and stream-only rows the user has
+    superseded with fuller media (_not_superseded_condition). The admin all-users view
+    (user_id None) shows every row, duplicates included.
     """
     conditions = []
 
@@ -682,6 +708,9 @@ def _group_agg_columns(range_field) -> list:
         func.sum(case((MediaDetails.media_type == MediaType.TRANSCRIPT, 1), else_=0)).label(
             'transcript_count'
         ),
+        func.sum(case((MediaDetails.media_type == MediaType.STREAM, 1), else_=0)).label(
+            'stream_count'
+        ),
     ]
 
 
@@ -697,6 +726,7 @@ def _build_group(key: str, label: str, row, sample_ids: list[int]) -> dict:
         'video_count': int(row.video_count or 0),
         'audio_count': int(row.audio_count or 0),
         'transcript_count': int(row.transcript_count or 0),
+        'stream_count': int(row.stream_count or 0),
         'sample_media_ids': list(sample_ids),
     }
 
@@ -1063,14 +1093,14 @@ async def get_deleted_media_by_url_type_owner(
 def has_playable_file(media: MediaDetails) -> bool:
     """Whether the app holds a finished file of this item it can stream or cut.
 
-    A transcript-only item never does, even mid-chain while its `file_path` holds the
-    audio staged for Whisper: that file is not the media and is deleted once the
-    transcript lands.
+    Only downloaded media does. A transcript-only item never does, even mid-chain while
+    its `file_path` holds the audio staged for Whisper: that file is not the media and is
+    deleted once the transcript lands.
     """
     return (
         media.status == TaskStatus.COMPLETE
         and bool(media.file_path)
-        and media.media_type != MediaType.TRANSCRIPT
+        and media.media_type in LIBRARY_MEDIA_TYPES
     )
 
 
@@ -1569,44 +1599,105 @@ def sync_finish_transcript_only(
             session.execute(stmt)
 
 
-async def has_full_transcript(url: str, user_id: int) -> bool:
-    """Whether the user can already search `url` through a full media row's transcript."""
-    stmt = sa_select(
-        exists().where(
-            and_(
-                MediaDetails.url == url,
-                MediaDetails.media_type != MediaType.TRANSCRIPT,
-                _accessible_to(user_id, MediaDetails),
-                exists().where(TranscriptBlock.media_details_id == MediaDetails.id),
-            )
-        )
-    )
-    async with db.get_async_session() as session:
-        return bool((await session.execute(stmt)).scalar())
+def sync_finish_stream_only(
+    media_details_id: int,
+    *,
+    placeholder_task_id: str | None,
+    record: TaskRecord,
+    thumbnail_path: str | None,
+) -> int | None:
+    """End a stream-only item, its task record and media row COMPLETE in one transaction.
 
+    With a placeholder, the RESOLVING row becomes the record, but only while it is still
+    RESOLVING, so a cancel that landed during resolution wins: None comes back and nothing
+    is written. Without one (a subscription job) `record`, already COMPLETE, is inserted.
+    One transaction, so a crash leaves the placeholder RESOLVING for startup recovery to
+    re-run populate, never a COMPLETE record over an unfinished row.
 
-def sync_get_urls_with_full_transcript(urls: list[str], user_id: int | None) -> set[str]:
-    """Which of `urls` the user can already search through a full media row's transcript.
-
-    The subscription filter's batched form of _not_superseded_condition: a transcript-only
-    job for one of these is dropped. user_id None (an unowned subscription) counts every
-    full row as visible.
+    Returns:
+        The task record's id, or None when the placeholder was no longer RESOLVING.
     """
+    with db.sync_session() as session:
+        if placeholder_task_id:
+            record_id = session.execute(
+                sa_update(TaskRecord)
+                .where(
+                    and_(
+                        TaskRecord.task_id == placeholder_task_id,
+                        TaskRecord.status == TaskStatus.RESOLVING,
+                    )
+                )
+                .values(
+                    status=TaskStatus.COMPLETE,
+                    status_message=record.status_message,
+                    percent_complete=100,
+                    title=record.title,
+                    channel=record.channel,
+                    release_timestamp=record.release_timestamp,
+                    pending_payload=None,
+                    updated_at=utc_now(),
+                )
+                .returning(TaskRecord.id)
+            ).scalar_one_or_none()
+            if record_id is None:
+                return None
+        else:
+            session.add(record)
+            session.flush()
+            record_id = record.id
+
+        values: dict = {
+            'status': TaskStatus.COMPLETE,
+            'downloaded_at': func.coalesce(MediaDetails.downloaded_at, utc_now()),
+            'download_task_record_id': record_id,
+        }
+        if thumbnail_path:
+            values['thumbnail_path'] = thumbnail_path
+        session.execute(
+            sa_update(MediaDetails).where(MediaDetails.id == media_details_id).values(**values)
+        )
+        return record_id
+
+
+def _superseded_urls_stmt(urls: list[str], user_id: int | None, media_type: MediaType):
+    conditions = [MediaDetails.url.in_(urls), _supersedes(MediaDetails, media_type)]
+    if user_id is not None:
+        conditions.append(_accessible_to(user_id, MediaDetails))
+    return sa_select(MediaDetails.url).where(and_(*conditions)).distinct()
+
+
+async def is_superseded_for(url: str, user_id: int, media_type: MediaType | None) -> bool:
+    """Whether a `media_type` row of `url` would be hidden from the user on arrival.
+
+    The router's single-URL form of _not_superseded_condition. Only no-file types are ever
+    superseded.
+    """
+    if media_type not in NO_FILE_MEDIA_TYPES:
+        return False
+    async with db.get_async_session() as session:
+        result = await session.execute(_superseded_urls_stmt([url], user_id, media_type))
+        return result.first() is not None
+
+
+def sync_get_superseded_urls(
+    urls: list[str], user_id: int | None, media_type: MediaType | None
+) -> set[str]:
+    """Which of `urls` a `media_type` row would be hidden for, per _not_superseded_condition.
+
+    The subscription filter's batched form: a no-file job for one of these is dropped.
+    user_id None (an unowned subscription) counts every fuller row as visible.
+    """
+    if media_type not in NO_FILE_MEDIA_TYPES:
+        return set()
     found: set[str] = set()
     unique_urls = list(dict.fromkeys(urls))
 
     with db.sync_session() as session:
         for start in range(0, len(unique_urls), _URL_BATCH_SIZE):
             chunk = unique_urls[start : start + _URL_BATCH_SIZE]
-            conditions = [
-                MediaDetails.url.in_(chunk),
-                MediaDetails.media_type != MediaType.TRANSCRIPT,
-                exists().where(TranscriptBlock.media_details_id == MediaDetails.id),
-            ]
-            if user_id is not None:
-                conditions.append(_accessible_to(user_id, MediaDetails))
-            stmt = sa_select(MediaDetails.url).where(and_(*conditions)).distinct()
-            found.update(session.execute(stmt).scalars())
+            found.update(
+                session.execute(_superseded_urls_stmt(chunk, user_id, media_type)).scalars()
+            )
 
     return found
 

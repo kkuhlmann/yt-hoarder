@@ -261,6 +261,19 @@ def _handle_superseded_media(ctx: JobContext, task_id: str, dto: DownloadJobDTO)
     raise SkipJob
 
 
+def _refuse_stream_only(ctx: JobContext, task_id: str, dto: DownloadJobDTO) -> None:
+    """A stream-only item is finished in populate and has nothing to download.
+
+    Nothing should dispatch one here, so this only stops a stray record (a recovered or
+    retried row) from running yt-dlp.
+    """
+    message = 'Skipped: a stream-only item has nothing to download'
+    tr_repo.sync_update_one(task_id, {'status': TaskStatus.SKIPPED, 'status_message': message})
+    publish_status_change(task_id, TaskStatus.SKIPPED.value, message, user_id=dto.user_id)
+    ctx.skip_downstream = True
+    raise SkipJob
+
+
 def _determine_download_subdirectory(dto: DownloadJobDTO) -> tuple[str, bool]:
     """Determine the subdirectory for organizing downloaded files.
 
@@ -863,6 +876,9 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
 
     if not dto.generate_transcript:
         ctx.skip_downstream = True
+
+    if dto.media_type == MediaType.STREAM:
+        _refuse_stream_only(ctx, task_id, dto)
 
     logger.debug(f'Starting download for {dto}')
 

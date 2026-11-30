@@ -13,16 +13,19 @@ import {
   TagIcon,
   DocumentTextIcon,
   ArrowTopRightOnSquareIcon,
+  ArrowUpCircleIcon,
 } from "@heroicons/react/20/solid"
 import { ArrowDownTrayIcon } from "@heroicons/react/24/outline"
 import toast from "react-hot-toast"
 
 import { OfflineDownloadButton } from "./OfflineDownloadButton"
+import { UpgradeMediaButton } from "./UpgradeMedia"
 import type { ActionDescriptor } from "@/app/_components/data/ActionList"
 import type { MediaActions } from "@/app/_hooks/useMediaActions"
 import type { MediaDialogs } from "./MediaActionDialogs"
 import type { Download } from "@/app/types/DownloadsOptions"
-import { TRANSCRIPTS_SCOPE } from "@/app/lib/mediaScope"
+import { TRANSCRIPTS_SCOPE, isNoFileType } from "@/app/lib/mediaScope"
+import { upgradeTargets } from "@/app/lib/mediaUpgrade"
 
 type CurrentUser = { id?: number; is_admin?: boolean } | null | undefined
 
@@ -296,6 +299,18 @@ const OFFLINE_ACTION: ActionDescriptor<Download> = {
   render: (row) => <OfflineDownloadButton row={row} />,
 }
 
+const UPGRADE_ACTION: ActionDescriptor<Download> = {
+  key: "upgrade",
+  title: "Download or index",
+  headerIcon: ArrowUpCircleIcon,
+  hidden: (row) => upgradeTargets(row.media_type).length === 0,
+  render: (row) => <UpgradeMediaButton row={row} />,
+}
+
+// What a transcript-only or stream-only row in the All view can't do: it has no file to
+// queue, save or cut here, and a transcript-only item's transcript is the item itself.
+const noFile = (row: Download) => isNoFileType(row.media_type)
+
 /**
  * Row actions for a media item, as descriptors.
  *
@@ -376,12 +391,13 @@ export function buildMediaActions({
     ]
   }
 
-  // COMPLETE
+  // COMPLETE: Downloads, All and Stream only
   return [
     {
       key: "transcript",
       title: "Transcript Status",
       headerIcon: BookOpenIcon,
+      hidden: noFile,
       render: (row) => (
         <TranscriptStatus
           row={row}
@@ -392,21 +408,24 @@ export function buildMediaActions({
         />
       ),
     },
+    UPGRADE_ACTION,
     tagsAction(dialogs),
     {
       key: "playlist",
       title: "Add to playlist",
       icon: PlayCircleIcon,
+      hidden: noFile,
       onClick: (row) => dialogs.open("addToPlaylist", row),
       buttonClassName: "hover:bg-matrix/20",
       iconClassName: "text-text-muted hover:text-matrix",
     },
     shareAction(user, dialogs),
-    OFFLINE_ACTION,
+    { ...OFFLINE_ACTION, hidden: noFile },
     {
       key: "clip",
       title: "Create clip",
       icon: ScissorsIcon,
+      hidden: noFile,
       onClick: (row) => onClip?.(row),
       buttonClassName: "hover:bg-matrix/20",
       iconClassName: "text-text-muted hover:text-matrix",
