@@ -42,7 +42,7 @@ export function AudioMediaPage({
             channel={audioPlayer.channel}
             url={audioPlayer.url}
             releaseTimestamp={audioPlayer.release_timestamp}
-            accessCount={audioPlayer.access_count}
+            playCount={audioPlayer.play_count}
             rating={audioPlayer.rating}
             onRate={(rating) => void rateMedia(rating)}
           />

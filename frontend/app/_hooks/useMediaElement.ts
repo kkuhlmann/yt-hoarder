@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { apiUrl } from "@/app/lib/api"
 import { mediaApi } from "@/app/lib/mediaApi"
 import { savePlaybackPosition } from "@/app/lib/playbackSync"
+import { installUnloadHooks, playHistory, type PlayContext } from "@/app/lib/playHistory"
 import {
   reportMediaSessionPosition,
   useMediaSessionActionHandlers,
@@ -37,6 +38,11 @@ export type UseMediaElementOptions = {
    * `startTime`, or the element reloads to whatever it says.
    */
   autoAdvance?: AutoAdvance
+  /**
+   * Record plays in the user's history under this context. Opt-in, so a surface that
+   * only previews media (the clip editor) records nothing; ignored for clips.
+   */
+  history?: PlayContext
 }
 
 /** A resume position within 30s of the end restarts from 0. */
@@ -68,6 +74,7 @@ export function useMediaElement<T extends HTMLMediaElement>(
     onTimeUpdate,
     queue,
     autoAdvance,
+    history,
   }: UseMediaElementOptions
 ) {
   const { notePlaybackPosition } = useMediaPlayer()
@@ -77,6 +84,10 @@ export function useMediaElement<T extends HTMLMediaElement>(
   const lastSavedPositionRef = useRef(0)
   // The track handleEnded started on its own, until a render names another.
   const adoptedRef = useRef<{ id: number; startTime: number } | null>(null)
+  // The id the element's `src` was last pointed at by a render, for the history recorder,
+  // whose listeners outlive any single render.
+  const idRef = useRef(id)
+  const historyRef = useRef(history)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(initialDuration || 0)
@@ -94,8 +105,13 @@ export function useMediaElement<T extends HTMLMediaElement>(
     const el = mediaRef.current
     if (!el) return
     if (adoptedRef.current && adoptedRef.current.id !== id) adoptedRef.current = null
+    idRef.current = id
     if (el.getAttribute("src") !== mediaSrc) el.src = mediaSrc
   }, [mediaSrc, id, mediaRef])
+
+  useEffect(() => {
+    historyRef.current = history
+  })
 
   useEffect(() => {
     const el = mediaRef.current
@@ -188,6 +204,36 @@ export function useMediaElement<T extends HTMLMediaElement>(
   }, [id, onTimeUpdate, isClip, onEnded, mediaRef, advanceId, advanceStart, advanceDuration])
 
   useMediaSessionActionHandlers(mediaRef, id, queue)
+
+  // Play history. Keyed on the element alone, so a re-render never splits a session.
+  // A track auto-advanced inside `ended` plays before the render naming it, so time is
+  // credited to the adopted id when there is one, as the position save above does.
+  const recordHistory = Boolean(history) && !isClip
+  useEffect(() => {
+    const el = mediaRef.current
+    if (!el || !recordHistory) return
+    installUnloadHooks()
+    const driver = playHistory.driver(() => historyRef.current ?? { source: "library" })
+    const tick = () =>
+      driver.tick({
+        mediaId: adoptedRef.current?.id ?? idRef.current,
+        position: el.currentTime,
+        playing: !el.paused && !el.seeking && !el.ended,
+        rate: el.playbackRate,
+      })
+    const onSeeking = () => driver.seeking()
+    const onEnded = () => driver.ended()
+    const tickEvents = ["timeupdate", "play", "pause", "seeked", "ratechange", "emptied"] as const
+    for (const type of tickEvents) el.addEventListener(type, tick)
+    el.addEventListener("seeking", onSeeking)
+    el.addEventListener("ended", onEnded)
+    return () => {
+      for (const type of tickEvents) el.removeEventListener(type, tick)
+      el.removeEventListener("seeking", onSeeking)
+      el.removeEventListener("ended", onEnded)
+      driver.close()
+    }
+  }, [mediaRef, recordHistory])
 
   useEffect(() => {
     if (isClip) return

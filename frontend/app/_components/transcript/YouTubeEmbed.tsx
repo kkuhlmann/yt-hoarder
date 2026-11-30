@@ -3,9 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useMediaPlayer } from "@/app/context/MediaPlayerContext"
 import { savePlaybackPosition } from "@/app/lib/playbackSync"
+import {
+  installUnloadHooks,
+  playHistory,
+  type PlayContext,
+  type PlayDriver,
+} from "@/app/lib/playHistory"
 import { parsePlayerInfo, positionSaveDue, type SeekRef } from "./transcript"
 
 const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com"
+const EMBED_PLAY: PlayContext = { source: "embed" }
 
 /**
  * The privacy-enhanced embed, driven over postMessage rather than the IFrame API
@@ -14,7 +21,7 @@ const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com"
  * The player only reports its position to a page that has announced it is listening,
  * hence the `listening` message on load; until then the transcript follows clicks.
  *
- * Playback here is recorded like the app player's (Last Watched, play count, the row's
+ * Playback here is recorded like the app player's (Last Watched, play history, the row's
  * progress), since for a transcript-only item this embed is the only way to watch it.
  * Only while it is actually playing, so opening the page alone records nothing.
  */
@@ -37,6 +44,9 @@ export function YouTubeEmbed({
   const { notePlaybackPosition } = useMediaPlayer()
   const playingRef = useRef(false)
   const lastSavedRef = useRef<number | null>(null)
+  const positionRef = useRef(start)
+  const rateRef = useRef(1)
+  const historyRef = useRef<PlayDriver | null>(null)
   // Fixed at mount: a new src would reload the player, and later seeks go over postMessage.
   const [src] = useState(() => {
     const params = new URLSearchParams({
@@ -67,6 +77,16 @@ export function YouTubeEmbed({
   }, [post, seekRef])
 
   useEffect(() => {
+    installUnloadHooks()
+    const driver = playHistory.driver(() => EMBED_PLAY)
+    historyRef.current = driver
+    return () => {
+      historyRef.current = null
+      driver.close()
+    }
+  }, [mediaId])
+
+  useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== YOUTUBE_ORIGIN || event.source !== frameRef.current?.contentWindow) {
         return
@@ -74,6 +94,15 @@ export function YouTubeEmbed({
       const info = parsePlayerInfo(event.data)
       if (!info) return
       if (info.playing !== undefined) playingRef.current = info.playing
+      if (info.playbackRate !== undefined) rateRef.current = info.playbackRate
+      if (info.currentTime !== undefined) positionRef.current = info.currentTime
+      if (info.ended) historyRef.current?.ended()
+      historyRef.current?.tick({
+        mediaId,
+        position: positionRef.current,
+        playing: playingRef.current,
+        rate: rateRef.current,
+      })
       const seconds = info.currentTime
       if (seconds === undefined) return
       onTimeUpdate(seconds)

@@ -34,6 +34,8 @@ function renderMenu(props: Partial<Parameters<typeof MobileNavMenu>[0]> = {}) {
       onOpenChangePassword={vi.fn()}
       onOpenAccessTokens={vi.fn()}
       onSignOut={vi.fn()}
+      keepPlayHistory
+      setKeepPlayHistory={vi.fn()}
       {...props}
     />
   )
@@ -120,6 +122,26 @@ describe("MobileNavMenu", () => {
     openMenu()
     fireEvent.click(screen.getByText("Access tokens…"))
     expect(onOpenAccessTokens).toHaveBeenCalledOnce()
+  })
+
+  it("toggles play history, and shows it checked while recording", () => {
+    const setKeepPlayHistory = vi.fn()
+    renderMenu({ keepPlayHistory: true, setKeepPlayHistory })
+    openMenu()
+
+    const item = screen.getByRole("menuitemcheckbox", { name: "Keep play history stats" })
+    expect(item.getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(item)
+    expect(setKeepPlayHistory).toHaveBeenCalledWith(false)
+  })
+
+  it("hides the play history switch while offline", () => {
+    // It writes to the server, like every other account entry.
+    mockOffline.mockReturnValue({ offlineMode: true, setOfflineMode: vi.fn() })
+    renderMenu()
+    openMenu()
+
+    expect(screen.queryByText("Keep play history stats")).toBeNull()
   })
 
   it("hides access tokens while offline", () => {

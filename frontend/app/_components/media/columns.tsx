@@ -15,7 +15,7 @@ import { StarRating } from "@/app/_components/StarRating"
 import { ActionList, actionsHeaderStrip } from "@/app/_components/data/ActionList"
 import type { ActionDescriptor } from "@/app/_components/data/ActionList"
 import { useRowDrag } from "@/app/_components/data/DataTable"
-import type { Column } from "@/app/_components/data/DataTable"
+import type { Breakpoint, Column } from "@/app/_components/data/DataTable"
 import {
   formatDate,
   formatDuration,
@@ -26,7 +26,7 @@ import type { Download } from "@/app/types/DownloadsOptions"
 import { isRatable, mediaTypeLabel } from "@/app/lib/mediaScope"
 
 const textCell = "text-xs md:text-sm text-text-primary truncate block"
-const monoCell = "text-xs md:text-sm text-text-muted font-mono"
+const monoCell = "text-xs md:text-sm text-text-muted font-mono whitespace-nowrap"
 
 /**
  * Bottom-edge playback progress bar, drawn as a background gradient so it works
@@ -59,6 +59,9 @@ export const sortMeta = (
     return row.last_accessed
       ? `watched ${formatRelativeTime(row.last_accessed)}`
       : "never watched"
+  }
+  if (sortBy === "play_count") {
+    return row.play_count ? `played ${row.play_count}×` : "never played"
   }
   if (sortBy === "release_timestamp") {
     return row.release_timestamp
@@ -182,6 +185,7 @@ export function buildDownloadColumns({
   return [
     {
       key: "channel",
+      hideable: true,
       label: "Channel",
       mobile: "meta",
       mobileOrder: 2,
@@ -198,8 +202,11 @@ export function buildDownloadColumns({
       label: "Title",
       mobile: "title",
       renderMobile: (row) => row.title,
-      tdClassName:
-        "max-w-[250px] md:w-full md:max-w-0 lg:w-auto lg:max-w-[400px]",
+      // The one column that gives way: `max-w-0` lets it shrink below its
+      // nowrap text, so a new column narrows the title instead of wrapping its
+      // neighbours or scrolling the table. The lg floor keeps it readable where
+      // every column is shown.
+      tdClassName: "max-w-[250px] md:w-full md:max-w-0 lg:min-w-48",
       render: (row) => (
         <span className={textCell} title={row.title}>
           {row.title.length > 80 ? row.title.slice(0, 80) + "..." : row.title}
@@ -208,6 +215,7 @@ export function buildDownloadColumns({
     },
     {
       key: "media_type",
+      hideable: true,
       label: "Type",
       breakpoint: "md",
       // On mobile the type is an icon rather than a text badge — it sits inline
@@ -230,6 +238,7 @@ export function buildDownloadColumns({
     },
     {
       key: "duration",
+      hideable: true,
       label: "Duration",
       sortable: true,
       breakpoint: "md",
@@ -242,6 +251,7 @@ export function buildDownloadColumns({
     },
     {
       key: "rating",
+      hideable: true,
       label: "Rating",
       sortable: true,
       breakpoint: "lg",
@@ -258,6 +268,7 @@ export function buildDownloadColumns({
     },
     {
       key: "release_timestamp",
+      hideable: true,
       label: "Released",
       sortable: true,
       breakpoint: "lg",
@@ -268,6 +279,7 @@ export function buildDownloadColumns({
     },
     {
       key: "downloaded_at",
+      hideable: true,
       label: "Downloaded",
       sortable: true,
       breakpoint: "lg",
@@ -276,11 +288,22 @@ export function buildDownloadColumns({
     },
     {
       key: "last_accessed",
+      hideable: true,
       label: "Last Watched",
       sortable: true,
       breakpoint: "lg",
+      thClassName: "whitespace-nowrap",
       mobile: "hidden",
       render: (row) => timestampCell(row.last_accessed),
+    },
+    {
+      key: "play_count",
+      hideable: true,
+      label: "Plays",
+      sortable: true,
+      breakpoint: "lg",
+      mobile: "hidden",
+      render: (row) => <span className={monoCell}>{row.play_count ?? 0}</span>,
     },
     {
       key: "actions",
@@ -295,3 +318,22 @@ export function buildDownloadColumns({
     },
   ]
 }
+
+export type MediaColumnOption = {
+  key: string
+  label: string
+  breakpoint: Breakpoint
+}
+
+/**
+ * What the Columns popover offers, read off the real column list so the two
+ * can't drift. Every hideable column has a plain-text label.
+ */
+export const MEDIA_COLUMN_OPTIONS: MediaColumnOption[] = buildDownloadColumns({
+  status: "COMPLETE",
+  actions: [],
+}).flatMap((c) =>
+  c.hideable && typeof c.label === "string"
+    ? [{ key: c.key, label: c.label, breakpoint: c.breakpoint ?? "always" }]
+    : [],
+)

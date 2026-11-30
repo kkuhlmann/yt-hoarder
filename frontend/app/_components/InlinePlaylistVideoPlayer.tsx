@@ -3,7 +3,7 @@
 import { useCallback, useState, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { VideoPlayer } from "./MediaPlayer"
-import { useMediaPlayer } from "@/app/context/MediaPlayerContext"
+import { playSourceOf, useMediaPlayer } from "@/app/context/MediaPlayerContext"
 import {
   BackwardIcon,
   ForwardIcon,
@@ -140,6 +140,7 @@ export function InlinePlaylistVideoPlayer({
           onEnded={handleVideoEnded}
           queue={mediaSessionQueue}
           autoAdvance={autoAdvance?.mediaType === "VIDEO" ? autoAdvance : undefined}
+          history={playSourceOf(mediaPlayer.playlistId)}
         />
 
         {showNextUp && nextTrack && (
@@ -200,7 +201,7 @@ export function InlinePlaylistVideoPlayer({
             {mediaPlayer.url}
           </a>
         )}
-        {(mediaPlayer.release_timestamp || mediaPlayer.access_count !== undefined) && (
+        {(mediaPlayer.release_timestamp || mediaPlayer.play_count !== undefined) && (
           <div className="flex items-center justify-center gap-4 text-xs text-text-muted font-mono mt-1">
             {mediaPlayer.release_timestamp && (
               <span className="flex items-center gap-1">
@@ -208,10 +209,10 @@ export function InlinePlaylistVideoPlayer({
                 {formatDate(mediaPlayer.release_timestamp)}
               </span>
             )}
-            {mediaPlayer.access_count !== undefined && (
+            {mediaPlayer.play_count !== undefined && (
               <span className="flex items-center gap-1">
                 <EyeIcon className="h-3 w-3" />
-                {mediaPlayer.access_count} {mediaPlayer.access_count === 1 ? "play" : "plays"}
+                {mediaPlayer.play_count} {mediaPlayer.play_count === 1 ? "play" : "plays"}
               </span>
             )}
           </div>

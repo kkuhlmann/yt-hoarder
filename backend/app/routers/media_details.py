@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from dependencies import (
+    checked_tz,
     get_accessible_media_details,
     get_effective_user_id,
     get_entity_or_404,
@@ -18,6 +19,7 @@ from orchestrator import TRANSCRIPT_JOB, JobSpec, orch
 from progress_publisher import publish_status_change
 from repositories import media_access as ma_repo
 from repositories import media_details as md_repo
+from repositories import play_history as history_repo
 from repositories import playback_state as ps_repo
 from repositories import playlists as playlists_repo
 from repositories import ratings as ratings_repo
@@ -126,15 +128,18 @@ async def get_media_groups_endpoint(
     page_size: int = 60,
     media_type: MediaType | None = None,
     has_transcript: bool = False,
+    never_played: bool = False,
+    tz: str = Depends(checked_tz),
     user_id: int = Depends(get_required_user_id),
     effective_user_id: int | None = Depends(get_effective_user_id),
 ):
-    """Group COMPLETE media into folders (by channel/tag/download or upload date).
+    """Group COMPLETE media into folders (by channel/tag/download, upload or watched date).
 
-    group_by: 'channel' | 'tag' | 'downloaded' | 'released'. Date dimensions use
-    level ('year' | 'month'); 'month' requires parent=<year>. Respects the same
-    search/tag/rating/access/type filters as the media list endpoint, including
-    `has_transcript=true` for the Transcripts view's folders.
+    group_by: 'channel' | 'tag' | 'downloaded' | 'released' | 'watched'. Date dimensions
+    use level ('year' | 'month'); 'month' requires parent=<year>. 'watched' groups by when
+    *you* played each item, in `tz`, and has a third level, 'day', with
+    parent=<year>-<month>. Respects the same search/tag/rating/access/type filters as the
+    media list endpoint, including `has_transcript=true` for the Transcripts view's folders.
     """
 
     parsed_tag_ids = _parse_tag_ids(tag_ids)
@@ -154,6 +159,8 @@ async def get_media_groups_endpoint(
             page_size=page_size,
             media_types=_media_types_filter(media_type, has_transcript),
             has_transcript=has_transcript,
+            tz=tz,
+            never_played=never_played,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -174,6 +181,7 @@ async def get_one_media_details(
     result['playback_position'] = ps.playback_position if ps else None
     result['last_accessed'] = ps.last_accessed.isoformat() if ps and ps.last_accessed else None
     result['access_count'] = ps.access_count if ps else 0
+    result['play_count'] = await history_repo.get_play_count(user_id, id)
 
     ratings = await ratings_repo.get_ratings_for_media_ids(user_id, [id])
     result['rating'] = ratings.get(id)
@@ -197,8 +205,9 @@ async def get_media_transcript(
     `media.playable` says whether the app holds a file it can stream from
     `/media/{id}`; when it doesn't (transcript-only items, deleted media that kept its
     transcript), `youtube_id` is the video to embed instead, or null for a source that
-    isn't YouTube. `media.rating`, `media.access_count` and `media.playback_position`
-    (where the caller left off, null if never played) are the caller's own.
+    isn't YouTube. `media.rating`, `media.access_count`, `media.play_count` (plays in the
+    caller's history) and `media.playback_position` (where the caller left off, null if
+    never played) are the caller's own.
     `media.transcript_task_status` / `transcript_task_progress` describe the latest
     transcription job, null if none ran; with `owner_id` they say whether the caller may
     start one (owner or admin, via `POST /media-details/transcripts/{id}/create`).
@@ -227,6 +236,7 @@ async def get_media_transcript(
             'playable': playable,
             'rating': ratings.get(media_details.id),
             'access_count': playback.access_count if playback else 0,
+            'play_count': await history_repo.get_play_count(user_id, media_details.id),
             'playback_position': playback.playback_position if playback else None,
             'owner_id': media_details.owner_id,
             'transcript_task_status': transcript_task.status if transcript_task else None,
@@ -262,8 +272,11 @@ async def get_all_media_details(
     date_field: str | None = None,
     date_year: int | None = None,
     date_month: int | None = None,
+    date_day: int | None = None,
+    never_played: bool = False,
     media_type: MediaType | None = None,
     has_transcript: bool = False,
+    tz: str = Depends(checked_tz),
     user_id: int = Depends(get_required_user_id),
     effective_user_id: int | None = Depends(get_effective_user_id),
 ):
@@ -273,6 +286,10 @@ async def get_all_media_details(
     transcript-only items). `has_transcript=true` is the Transcripts view: every item
     with a transcript, of any type and any status, including deleted media whose
     transcript was kept; each row then carries `transcript_block_count`.
+
+    `play_count` on each row, `sort_by=play_count`, `never_played` and
+    `date_field=watched` (with `date_day` and `tz`) all describe the caller's own plays,
+    even in the admin all-users view.
     """
     if page_size is None:
         settings = await settings_repo.get_settings()
@@ -300,6 +317,9 @@ async def get_all_media_details(
         date_field=date_field,
         date_year=date_year,
         date_month=date_month,
+        date_day=date_day,
+        tz=tz,
+        never_played=never_played,
         media_types=_media_types_filter(media_type, has_transcript),
         has_transcript=has_transcript,
     )
@@ -354,6 +374,9 @@ async def semantic_search(
     date_field: str | None = None,
     date_year: int | None = None,
     date_month: int | None = None,
+    date_day: int | None = None,
+    never_played: bool = False,
+    tz: str = Depends(checked_tz),
     model: OnnxEmbedder = Depends(get_model),
     user_id: int = Depends(get_required_user_id),
     effective_user_id: int | None = Depends(get_effective_user_id),
@@ -385,6 +408,9 @@ async def semantic_search(
         date_field=date_field,
         date_year=date_year,
         date_month=date_month,
+        date_day=date_day,
+        tz=tz,
+        never_played=never_played,
     )
 
 

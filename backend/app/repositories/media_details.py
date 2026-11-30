@@ -12,6 +12,7 @@ from sqlalchemy.orm import InstrumentedAttribute, aliased, joinedload
 from sqlmodel import select
 
 from database import db
+from local_time import local_bounds_utc, local_ts
 from logger import logger
 from models import (
     MediaAccess,
@@ -20,6 +21,7 @@ from models import (
     MediaTag,
     MediaType,
     PlaybackState,
+    PlaySession,
     Tag,
     TaskStatus,
     TranscriptBlock,
@@ -43,6 +45,10 @@ _GROUP_DATE_FIELDS = {
     'downloaded': MediaDetails.downloaded_at,
     'released': MediaDetails.release_timestamp,
 }
+# When the viewer played an item. Per-user, from play_sessions, and in the viewer's own
+# time zone, so it is handled apart from the MediaDetails columns above.
+WATCHED_DATE_FIELD = 'watched'
+WATCHED_LEVELS = ('year', 'month', 'day')
 
 # Fields the upsert functions copy onto an existing row (None values are skipped).
 _UPSERT_FIELDS = [
@@ -80,7 +86,7 @@ def _copy_upsert_fields(source: MediaDetails, target: MediaDetails) -> None:
 # --- Shared helpers ---
 
 
-def _build_search_condition(
+def build_search_condition(
     search: str,
     columns: Sequence[InstrumentedAttribute] = (MediaDetails.channel, MediaDetails.title),
 ):
@@ -105,6 +111,72 @@ def _build_search_condition(
     if not or_groups:
         return None
     return or_(*or_groups)
+
+
+def _date_folder_conditions(
+    date_field: str | None,
+    year: int | None,
+    month: int | None,
+    day: int | None,
+    tz: str,
+    viewer_id: int | None,
+) -> list:
+    """The range a date group folder selects: a year, a month, or (watched only) a day."""
+    if not year:
+        return []
+    if date_field in _GROUP_DATE_FIELDS:
+        field = _GROUP_DATE_FIELDS[date_field]
+        if month:
+            start = datetime(year, month, 1)
+            end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
+        else:
+            start, end = datetime(year, 1, 1), datetime(year + 1, 1, 1)
+        return [and_(field >= start, field < end)]
+    if date_field == WATCHED_DATE_FIELD and viewer_id is not None:
+        start, end = local_bounds_utc(tz, year, month, day if month else None)
+        played = select(PlaySession.media_details_id).where(
+            and_(
+                PlaySession.user_id == viewer_id,
+                PlaySession.started_at >= start,
+                PlaySession.started_at < end,
+            )
+        )
+        return [MediaDetails.id.in_(played)]
+    return []
+
+
+def _never_played_conditions(user_id: int) -> list:
+    """Neither a recorded play nor a resume position.
+
+    The resume half matters: playback_state keeps updating while history is paused and
+    survives a history clear, and an item showing a progress bar is not unplayed.
+    """
+    return [
+        # NOT IN over a NULL yields NULL for every row, hence the is_not(None).
+        ~MediaDetails.id.in_(
+            select(PlaySession.media_details_id).where(
+                PlaySession.user_id == user_id, PlaySession.media_details_id.is_not(None)
+            )
+        ),
+        ~MediaDetails.id.in_(
+            select(PlaybackState.media_details_id).where(
+                PlaybackState.user_id == user_id, PlaybackState.last_accessed.is_not(None)
+            )
+        ),
+    ]
+
+
+def play_counts_subquery(user_id: int):
+    """(media_details_id, play_count) over one user's history, imported plays included."""
+    return (
+        sa_select(
+            PlaySession.media_details_id.label('media_details_id'),
+            func.count().label('play_count'),
+        )
+        .where(PlaySession.user_id == user_id, PlaySession.media_details_id.is_not(None))
+        .group_by(PlaySession.media_details_id)
+        .subquery()
+    )
 
 
 def _build_access_condition(user_id: int, status: str | None, include_owned: bool):
@@ -159,6 +231,9 @@ def _build_media_conditions(
     date_field: str | None = None,
     date_year: int | None = None,
     date_month: int | None = None,
+    date_day: int | None = None,
+    tz: str = 'UTC',
+    never_played: bool = False,
     include_owned: bool = False,
     channels: list[str] | None = None,
     released_from: datetime | None = None,
@@ -196,6 +271,11 @@ def _build_media_conditions(
     an empty list matches nothing. Ids the user cannot see still fail the access branch,
     so passing one never reveals anything.
 
+    date_field='watched' (with date_year, date_month, date_day, in `tz`) keeps what
+    rating_user_id played in that local year/month/day. never_played keeps what they have
+    neither a play nor a resume position for. Both follow the viewer even in the admin
+    all-users view, as tags and ratings do.
+
     A user-scoped query always drops transcript-only rows the user has superseded with
     the full media (_not_superseded_condition). The admin all-users view (user_id None)
     shows every row, duplicates included.
@@ -212,7 +292,7 @@ def _build_media_conditions(
         conditions.append(_not_superseded_condition(user_id))
 
     if search:
-        search_condition = _build_search_condition(search)
+        search_condition = build_search_condition(search)
         if search_condition is not None:
             conditions.append(search_condition)
 
@@ -247,19 +327,12 @@ def _build_media_conditions(
             )
         )
 
-    if date_field in _GROUP_DATE_FIELDS and date_year:
-        field = _GROUP_DATE_FIELDS[date_field]
-        if date_month:
-            start = datetime(date_year, date_month, 1)
-            end = (
-                datetime(date_year + 1, 1, 1)
-                if date_month == 12
-                else datetime(date_year, date_month + 1, 1)
-            )
-        else:
-            start = datetime(date_year, 1, 1)
-            end = datetime(date_year + 1, 1, 1)
-        conditions.append(and_(field >= start, field < end))
+    conditions.extend(
+        _date_folder_conditions(date_field, date_year, date_month, date_day, tz, rating_user_id)
+    )
+
+    if never_played and rating_user_id is not None:
+        conditions.extend(_never_played_conditions(rating_user_id))
 
     conditions.extend(_channel_and_release_conditions(channels, released_from, released_to))
     conditions.extend(_title_conditions(title_contains))
@@ -271,7 +344,7 @@ def _build_media_conditions(
 def _title_conditions(title_contains: str | None) -> list:
     if not title_contains:
         return []
-    condition = _build_search_condition(title_contains, columns=(MediaDetails.title,))
+    condition = build_search_condition(title_contains, columns=(MediaDetails.title,))
     return [] if condition is None else [condition]
 
 
@@ -425,7 +498,7 @@ def _unpack_joined_results(result, has_playback_join: bool) -> tuple[list, dict[
     """Unpack query results, handling the different shapes from add_columns JOIN vs plain query.
 
     Returns (records, playback_from_join) where playback_from_join maps
-    media_id -> {playback_position, last_accessed, access_count}.
+    media_id -> {playback_position, last_accessed, access_count, play_count}.
     """
     if has_playback_join:
         rows = result.unique().all()
@@ -435,6 +508,7 @@ def _unpack_joined_results(result, has_playback_join: bool) -> tuple[list, dict[
                 'playback_position': row[1],
                 'last_accessed': row[2],
                 'access_count': row[3],
+                'play_count': row[4],
             }
             for row in rows
         }
@@ -462,6 +536,7 @@ def _serialize_media_record(
         playback_data['last_accessed'].isoformat() if playback_data.get('last_accessed') else None
     )
     record_dict['access_count'] = playback_data.get('access_count') or 0
+    record_dict['play_count'] = playback_data.get('play_count') or 0
 
     # Add joined task record data for real-time progress
     if record.transcript_task_record:
@@ -726,6 +801,91 @@ async def _media_groups_by_date(
     return {'page_count': page_count(total, page_size), 'groups': groups}
 
 
+def _watched_parent_range(level: str, parent: str | None, tz: str):
+    """Local range a month or day level drills into, as naive UTC, or None at year level."""
+    if level == 'year':
+        return None
+    try:
+        if level == 'month':
+            return local_bounds_utc(tz, int(parent))
+        year, month = (int(part) for part in parent.split('-'))
+        return local_bounds_utc(tz, year, month)
+    except (AttributeError, TypeError, ValueError) as e:
+        expected = '<year>' if level == 'month' else '<year>-<month>'
+        msg = f'level={level} requires parent={expected}'
+        raise ValueError(msg) from e
+
+
+async def _media_groups_by_watched(
+    session, base_conditions, rating_user_id, tz, level, parent, page, page_size
+) -> dict:
+    """Folders by the local year / month / day the viewer played each item, newest first.
+
+    Built from distinct (media, bucket) pairs, so an item played three times on one day
+    counts once in that day's folder, and an item played on two days sits in both.
+    """
+    if rating_user_id is None:
+        return {'page_count': 1, 'groups': []}
+    level = level or 'year'
+    if level not in WATCHED_LEVELS:
+        msg = f'Invalid level for watched: {level}'
+        raise ValueError(msg)
+
+    play_conditions = [
+        PlaySession.user_id == rating_user_id,
+        PlaySession.media_details_id.is_not(None),
+    ]
+    parent_range = _watched_parent_range(level, parent, tz)
+    if parent_range:
+        start, end = parent_range
+        play_conditions += [PlaySession.started_at >= start, PlaySession.started_at < end]
+    bucket = func.date_trunc(level, local_ts(PlaySession.started_at, tz))
+    pairs = (
+        sa_select(PlaySession.media_details_id.label('mid'), bucket.label('bucket'))
+        .where(and_(*play_conditions))
+        .distinct()
+        .subquery()
+    )
+    pair_join = (pairs, pairs.c.mid == MediaDetails.id)
+    key_expr = pairs.c.bucket
+
+    total_sub = (
+        sa_select(key_expr)
+        .select_from(MediaDetails)
+        .join(*pair_join)
+        .where(and_(*base_conditions))
+        .group_by(key_expr)
+        .subquery()
+    )
+    total = (await session.execute(sa_select(func.count()).select_from(total_sub))).scalar() or 0
+    stmt = _paginate(
+        sa_select(key_expr.label('gkey'), *_group_agg_columns(MediaDetails.release_timestamp))
+        .select_from(MediaDetails)
+        .join(*pair_join)
+        .where(and_(*base_conditions))
+        .group_by(key_expr)
+        .order_by(key_expr.desc()),
+        page,
+        page_size,
+    )
+    rows = (await session.execute(stmt)).all()
+    samples = await _fetch_samples(
+        session, key_expr, base_conditions, [r.gkey for r in rows], joins=[pair_join]
+    )
+    groups = []
+    for r in rows:
+        b = r.gkey
+        if level == 'year':
+            key = label = str(b.year)
+        elif level == 'month':
+            key, label = f'{b.year}-{b.month:02d}', calendar.month_name[b.month]
+        else:
+            key = f'{b.year}-{b.month:02d}-{b.day:02d}'
+            label = f'{calendar.day_name[b.weekday()]} {b.day}'
+        groups.append(_build_group(key, label, r, samples.get(b, [])))
+    return {'page_count': page_count(total, page_size), 'groups': groups}
+
+
 async def _media_groups_by_tag(session, base_conditions, rating_user_id, page, page_size) -> dict:
     if rating_user_id is None:
         return {'page_count': 1, 'groups': []}
@@ -815,11 +975,14 @@ async def get_media_groups(
     page_size: int | None = None,
     media_types: Sequence[MediaType] | None = None,
     has_transcript: bool = False,
+    tz: str = 'UTC',
+    never_played: bool = False,
 ) -> dict:
     """Aggregate media into folder groups with per-group stats.
 
-    group_by: 'channel' | 'tag' | 'downloaded' | 'released'. Date dimensions use
-    level ('year' | 'month'); 'month' requires parent=<year>. Filters (status, search,
+    group_by: 'channel' | 'tag' | 'downloaded' | 'released' | 'watched'. Date dimensions
+    use level ('year' | 'month'); 'month' requires parent=<year>. 'watched' goes one
+    deeper, to 'day' with parent=<year>-<month>, in the viewer's `tz`. Filters (status, search,
     tag_ids, min_rating, user access) are applied via _build_media_conditions, so grouping
     respects the active library filters.
 
@@ -840,8 +1003,13 @@ async def get_media_groups(
         media_types=media_types,
         has_transcript=has_transcript,
         include_owned=has_transcript,
+        never_played=never_played,
     )
     async with db.get_async_session() as session:
+        if group_by == WATCHED_DATE_FIELD:
+            return await _media_groups_by_watched(
+                session, base_conditions, rating_user_id, tz, level, parent, page, page_size
+            )
         if group_by == 'tag':
             return await _media_groups_by_tag(
                 session, base_conditions, rating_user_id, page, page_size
@@ -1004,6 +1172,35 @@ async def transfer_ownership(media_details_id: int, new_owner_id: int) -> bool:
         return True
 
 
+_PLAYBACK_SORT_FIELDS = {'last_accessed', 'access_count', 'playback_position'}
+
+
+def _order_media(stmt, sort_by, sort_direction, ps_alias, plays_alias, rating_alias):
+    """Apply the list's ORDER BY; per-user fields come from the joined aliases.
+
+    Ties always break on id, in the same direction, so pages never overlap.
+    """
+    ascending = sort_direction == 'asc'
+    tiebreak = MediaDetails.id.asc() if ascending else MediaDetails.id.desc()
+    if sort_by == 'play_count' and plays_alias is not None:
+        # Unplayed counts as 0, so ascending lists the never-played first.
+        column = func.coalesce(plays_alias.c.play_count, 0)
+        return stmt.order_by(asc(column) if ascending else desc(column), tiebreak)
+    if sort_by == 'rating' and rating_alias is not None:
+        column = rating_alias.c.rating
+        ordered = asc(column) if ascending else desc(column)
+        return stmt.order_by(ordered.nullslast(), tiebreak)
+    if sort_by in _PLAYBACK_SORT_FIELDS and ps_alias is not None:
+        column = ps_alias.c[sort_by]
+    elif sort_by and hasattr(MediaDetails, sort_by):
+        column = getattr(MediaDetails, sort_by)
+    else:
+        logger.debug(f'Using default sort (sort_by={sort_by})')
+        return stmt.order_by(MediaDetails.id.desc())
+    ordered = asc(column).nullsfirst() if ascending else desc(column).nullslast()
+    return stmt.order_by(ordered, tiebreak)
+
+
 async def get_all_media_details(
     search: str | None = None,
     status: str | None = None,
@@ -1021,6 +1218,9 @@ async def get_all_media_details(
     date_field: str | None = None,
     date_year: int | None = None,
     date_month: int | None = None,
+    date_day: int | None = None,
+    tz: str = 'UTC',
+    never_played: bool = False,
     media_types: Sequence[MediaType] | None = None,
     has_transcript: bool = False,
 ) -> dict:
@@ -1031,8 +1231,11 @@ async def get_all_media_details(
         tag_ids: Optional list of tag IDs — filter to media with ANY of these tags.
         min_rating: Optional minimum star rating (1-5).
         rating_user_id: User whose tags/ratings to use for filtering and serialization.
-        channel / untagged / date_field+date_year(+date_month): group-folder drill-down
-            filters (see get_media_groups).
+        channel / untagged / date_field+date_year(+date_month, +date_day): group-folder
+            drill-down filters (see get_media_groups); date_day and tz serve 'watched' only.
+        never_played: only what playback_user_id has never played (see
+            _never_played_conditions).
+        sort_by='play_count' orders by how often playback_user_id has played each item.
         media_types / has_transcript: as for _build_media_conditions. has_transcript is the
             Transcripts view: every status, with the same widened access as the search.
     """
@@ -1053,6 +1256,9 @@ async def get_all_media_details(
             date_field=date_field,
             date_year=date_year,
             date_month=date_month,
+            date_day=date_day,
+            tz=tz,
+            never_played=never_played,
             media_types=media_types,
             has_transcript=has_transcript,
             include_owned=has_transcript,
@@ -1073,15 +1279,19 @@ async def get_all_media_details(
 
         # LEFT JOIN PlaybackState when we need playback data for this user
         ps_alias = None
+        plays_alias = None
         if playback_user_id is not None:
             ps_alias = (
                 select(PlaybackState).where(PlaybackState.user_id == playback_user_id).subquery()
             )
+            plays_alias = play_counts_subquery(playback_user_id)
             stmt = stmt.outerjoin(ps_alias, MediaDetails.id == ps_alias.c.media_details_id)
+            stmt = stmt.outerjoin(plays_alias, MediaDetails.id == plays_alias.c.media_details_id)
             stmt = stmt.add_columns(
                 ps_alias.c.playback_position,
                 ps_alias.c.last_accessed,
                 ps_alias.c.access_count,
+                func.coalesce(plays_alias.c.play_count, 0),
             )
 
         # LEFT JOIN MediaRating for rating sort
@@ -1092,34 +1302,7 @@ async def get_all_media_details(
             )
             stmt = stmt.outerjoin(rating_alias, MediaDetails.id == rating_alias.c.media_details_id)
 
-        # Apply ordering — playback fields live in PlaybackState, everything else on MediaDetails
-        playback_sort_fields = {'last_accessed', 'access_count', 'playback_position'}
-        if sort_by == 'rating' and rating_alias is not None:
-            sort_column = rating_alias.c.rating
-            logger.debug(f'Sorting by rating {sort_direction}')
-            if sort_direction == 'asc':
-                stmt = stmt.order_by(asc(sort_column).nullslast(), MediaDetails.id.asc())
-            else:
-                stmt = stmt.order_by(desc(sort_column).nullslast(), MediaDetails.id.desc())
-        elif sort_by and sort_by in playback_sort_fields and ps_alias is not None:
-            sort_column = ps_alias.c[sort_by]
-            logger.debug(f'Sorting by PlaybackState.{sort_by} {sort_direction}')
-            if sort_direction == 'asc':
-                stmt = stmt.order_by(asc(sort_column).nullsfirst(), MediaDetails.id.asc())
-            else:
-                stmt = stmt.order_by(desc(sort_column).nullslast(), MediaDetails.id.desc())
-        elif sort_by and hasattr(MediaDetails, sort_by):
-            sort_column = getattr(MediaDetails, sort_by)
-            logger.debug(f'Sorting by {sort_by} {sort_direction}')
-            if sort_direction == 'asc':
-                stmt = stmt.order_by(asc(sort_column).nullsfirst(), MediaDetails.id.asc())
-            else:
-                stmt = stmt.order_by(desc(sort_column).nullslast(), MediaDetails.id.desc())
-        else:
-            logger.debug(
-                f'Using default sort (sort_by={sort_by}, hasattr={hasattr(MediaDetails, sort_by) if sort_by else "N/A"})'
-            )
-            stmt = stmt.order_by(MediaDetails.id.desc())
+        stmt = _order_media(stmt, sort_by, sort_direction, ps_alias, plays_alias, rating_alias)
 
         # Apply pagination
         if page_size is not None:

@@ -22,6 +22,8 @@ type MobileNavMenuProps = {
   onOpenChangePassword: () => void
   onOpenAccessTokens: () => void
   onSignOut: () => void
+  keepPlayHistory: boolean
+  setKeepPlayHistory: (enabled: boolean) => void
 }
 
 /**
@@ -46,6 +48,8 @@ export function MobileNavMenu({
   onOpenChangePassword,
   onOpenAccessTokens,
   onSignOut,
+  keepPlayHistory,
+  setKeepPlayHistory,
 }: MobileNavMenuProps) {
   const offlineSupported = useOfflineSupported()
   const { offlineMode, setOfflineMode } = useOffline()
@@ -98,6 +102,12 @@ export function MobileNavMenu({
                 Admin view
               </DropdownMenuCheckboxItem>
             )}
+            <DropdownMenuCheckboxItem
+              checked={keepPlayHistory}
+              onCheckedChange={(checked) => setKeepPlayHistory(checked === true)}
+            >
+              Keep play history stats
+            </DropdownMenuCheckboxItem>
             <DropdownMenuItem onSelect={onOpenChangePassword}>Change password…</DropdownMenuItem>
             <DropdownMenuItem onSelect={onOpenAccessTokens}>Access tokens…</DropdownMenuItem>
             <DropdownMenuItem onSelect={onSignOut}>Sign out</DropdownMenuItem>

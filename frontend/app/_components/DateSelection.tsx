@@ -9,7 +9,8 @@ import {
 } from "@/components/ui/popover"
 import { CalendarIcon } from "@heroicons/react/24/outline"
 import { format } from "date-fns"
-import { DayPicker, getDefaultClassNames } from "@daypicker/react"
+import { DayPicker } from "@daypicker/react"
+import { matrixDayPickerClassNames } from "./dayPickerTheme"
 import { cn } from "@/lib/utils"
 
 type DateSelectionProps = {
@@ -40,8 +41,6 @@ export default function DateSelection({
     }
   }
 
-  const defaultClassNames = getDefaultClassNames()
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -63,30 +62,7 @@ export default function DateSelection({
           selected={date || undefined}
           onSelect={handleDateChange}
           captionLayout="dropdown"
-          classNames={{
-            root: `${defaultClassNames.root} rdp-matrix bg-bg-terminal p-3 font-mono`,
-            months: `${defaultClassNames.months}`,
-            month: `${defaultClassNames.month}`,
-            month_caption: `${defaultClassNames.month_caption} text-text-primary font-mono text-sm mb-2`,
-            caption_label: `${defaultClassNames.caption_label} text-text-primary`,
-            nav: `${defaultClassNames.nav} flex gap-1`,
-            button_previous: `${defaultClassNames.button_previous} text-text-secondary hover:text-matrix hover:bg-matrix/10 rounded p-1`,
-            button_next: `${defaultClassNames.button_next} text-text-secondary hover:text-matrix hover:bg-matrix/10 rounded p-1`,
-            chevron: `fill-current`,
-            dropdowns: `${defaultClassNames.dropdowns} flex gap-2`,
-            dropdown: `${defaultClassNames.dropdown} rdp-dropdown-matrix`,
-            dropdown_root: `${defaultClassNames.dropdown_root}`,
-            weekdays: `${defaultClassNames.weekdays}`,
-            weekday: `${defaultClassNames.weekday} text-text-muted font-mono text-xs`,
-            week: `${defaultClassNames.week}`,
-            day: `${defaultClassNames.day} text-text-primary hover:bg-matrix/10 rounded text-sm`,
-            day_button: `${defaultClassNames.day_button} w-8 h-8 flex items-center justify-center rounded transition-colors`,
-            today: `${defaultClassNames.today} border border-matrix/50`,
-            selected: `bg-matrix text-(--btn-text) font-semibold`,
-            outside: `${defaultClassNames.outside} text-text-muted/50`,
-            disabled: `${defaultClassNames.disabled} text-text-muted/30`,
-            hidden: `${defaultClassNames.hidden}`,
-          }}
+          classNames={matrixDayPickerClassNames()}
         />
       </PopoverContent>
     </Popover>

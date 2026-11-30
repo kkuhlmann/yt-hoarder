@@ -16,6 +16,8 @@ type User = {
   has_geo_background: boolean
   /** Instance-wide: whether the MCP endpoint is on, so token management is offered. */
   mcp_enabled?: boolean
+  /** Whether plays are recorded in history; absent from an identity cached by an older build. */
+  keep_play_history?: boolean
 }
 
 type AuthState = {

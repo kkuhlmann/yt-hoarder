@@ -6,6 +6,7 @@ import { mediaApi } from "@/app/lib/mediaApi"
 import { formatTime } from "@/app/utils"
 import { type MediaSessionQueue } from "@/app/_hooks/useMediaSession"
 import { useMediaElement, type AutoAdvance } from "@/app/_hooks/useMediaElement"
+import type { PlayContext } from "@/app/lib/playHistory"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
 import {
@@ -63,6 +64,7 @@ export function VideoPlayer({
   onEnded,
   queue,
   autoAdvance,
+  history,
 }: {
   id: number
   startTime?: number
@@ -75,6 +77,8 @@ export function VideoPlayer({
   onEnded?: () => void
   queue?: MediaSessionQueue
   autoAdvance?: AutoAdvance
+  /** Record plays in the user's history; see useMediaElement. */
+  history?: PlayContext
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -112,6 +116,7 @@ export function VideoPlayer({
     onTimeUpdate,
     queue,
     autoAdvance,
+    history,
   })
 
   useEffect(() => {
@@ -442,6 +447,7 @@ export function AudioPlayer({
   queue,
   onElement,
   autoAdvance,
+  history,
 }: {
   id: number
   startTime?: number
@@ -456,6 +462,8 @@ export function AudioPlayer({
   /** Receives the <audio> element, so a page can follow and seek this player. */
   onElement?: (element: HTMLAudioElement | null) => void
   autoAdvance?: AutoAdvance
+  /** Record plays in the user's history; see useMediaElement. */
+  history?: PlayContext
 }) {
   const audioRef = useRef<HTMLAudioElement>(null)
 
@@ -487,6 +495,7 @@ export function AudioPlayer({
     onEnded,
     queue,
     autoAdvance,
+    history,
   })
 
   // Route the audio element through Web Audio (lazily, only when enabled) so the

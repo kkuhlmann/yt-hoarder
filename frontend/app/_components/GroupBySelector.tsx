@@ -6,7 +6,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { GROUP_DIM_LABELS } from "@/app/_hooks/useDownloadGrouping"
 import type { GroupDim } from "@/app/types/DownloadsOptions"
 
-const DIMS: GroupDim[] = ["channel", "tag", "downloaded", "released"]
+const DIMS: GroupDim[] = ["channel", "tag", "downloaded", "released", "watched"]
 
 export function GroupBySelector({
   value,

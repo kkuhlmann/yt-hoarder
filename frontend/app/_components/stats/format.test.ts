@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { formatCount, formatDurationLong, formatPeriodLabel, formatShare } from "./format"
+import {
+  formatCount,
+  formatDurationLong,
+  formatListenTime,
+  formatPeriodLabel,
+  formatShare,
+  toHours,
+} from "./format"
 
 describe("formatShare", () => {
   it.each([
@@ -89,5 +96,25 @@ describe("formatPeriodLabel", () => {
 
   it("prefixes a week period with \"W/O \"", () => {
     expect(formatPeriodLabel("2026-02-08", "week")).toBe("W/O Feb 8")
+  })
+})
+
+describe("formatListenTime", () => {
+  it.each([
+    [0, "0m"],
+    [30, "<1m"],
+    [45 * 60, "45m"],
+    [3 * 3600, "3h"],
+    [3 * 3600 + 20 * 60 + 59, "3h 20m"],
+    [128 * 3600 + 5 * 60, "128h"],
+  ])("formatListenTime(%o) -> %s", (seconds, expected) => {
+    expect(formatListenTime(seconds)).toBe(expected)
+  })
+})
+
+describe("toHours", () => {
+  it("rounds to a tenth of an hour", () => {
+    expect(toHours(5400)).toBe(1.5)
+    expect(toHours(100)).toBe(0)
   })
 })

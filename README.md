@@ -24,7 +24,7 @@
 
 **[Features](#features)** · **[On mobile](#on-mobile)** · **[Research with AI](#research-with-an-ai-agent)** · **[Browser extension](#browser-extension)** · **[Installation](#installation)** · **[Usage](#usage)** · **[Configuration](#configuration)** · **[Troubleshooting](#troubleshooting)** · **[Development](#development)** · **[Support](#support)** · **[License](#license)**
 
-[Download options](#download-options) · [Subscription options](#subscription-options) · [Searching](#searching) · [Transcripts](#transcripts) · [Offline mode](#offline-mode)
+[Download options](#download-options) · [Subscription options](#subscription-options) · [Searching](#searching) · [Play history](#play-history) · [Transcripts](#transcripts) · [Offline mode](#offline-mode)
 
 </div>
 
@@ -64,9 +64,9 @@ Everything runs on your own hardware under Docker, with no external accounts and
 
 | Organize | |
 |---|---|
-| **Library** | Table or grid view, folders by channel, tag or date, your own ratings and tags, and a search box that combines terms with `&&` and `\|\|` ([Searching](#searching)). |
+| **Library** | Table or grid view, a Columns picker for which table columns to show, folders by channel, tag, date or the day you watched it, sorting by how often you played it, a "never played" filter, your own ratings and tags, and a search box that combines terms with `&&` and `\|\|` ([Searching](#searching)). |
 | **Playlists** | Drag-and-drop ordering, played through with next-up, shuffle and autoplay. |
-| **Statistics** | Storage, download trends, transcription coverage and engagement metrics at a glance. |
+| **Statistics** | Your own listening history: time over time, streaks, when you listen, what you play most, what you played a year ago, and every play browsable by day ([Play history](#play-history)). Plus storage, download trends and transcription coverage. |
 
 | Run it | |
 |---|---|
@@ -214,12 +214,12 @@ To configure the Compose files by hand instead of running `setup.sh`, see
 
 | Tab | Purpose |
 |-----|---------|
-| **Downloads** | Browse the library, play media, search transcripts, create clips, rate and tag; switch to grid view and group into folders by channel, tag, or date. The **Transcripts** view lists everything with a transcript, including transcript-only items |
+| **Downloads** | Browse the library, play media, search transcripts, create clips, rate and tag; sort by plays or filter to what you've never played; pick which table columns to show; switch to grid view and group into folders by channel, tag, download or upload date, or the day you watched it. The **Transcripts** view lists everything with a transcript, including transcript-only items |
 | **Subscriptions** | Add and edit channel and playlist subscriptions and their filters |
 | **Clips** | Manage clips created from your media, including those cut straight from YouTube for transcript-only items |
 | **Playlists** | Create and order playlists, play them through, and create clips from any track |
 | **Tasks** | Monitor active downloads and transcription jobs. A submitted URL appears as **Resolving**, then **Queued** with the real title. Unreleased videos (live streams, upcoming premieres, post-live processing) appear as **Not Released**; subscriptions retry them automatically, one-off downloads must be re-added once the video airs. A task awaiting an automatic retry shows what failed and when it will retry (`HTTP 403 (3/20): Retries in 4m`) |
-| **Stats** | Storage on disk and transcripts' space in the database (text vs embeddings, by channel), download trends, transcription coverage, and engagement metrics |
+| **Stats** | Your listening (see [Play history](#play-history)), storage on disk and transcripts' space in the database (text vs embeddings, by channel), download trends, transcription coverage, and engagement metrics |
 | **Settings** | Runtime configuration (admin only) |
 
 ### Download options
@@ -270,6 +270,27 @@ The Downloads tab has two search boxes.
 - **Transcript search** finds passages by what was said, each linked to its moment. A slider sets the
   balance between exact words (**Keyword**) and meaning (**Semantic**). Results are narrowed by the
   downloads search, the open folder, the tag chips and the minimum rating.
+
+### Play history
+
+Every time you play something it is recorded for your account: when, for how long, how far you got,
+and whether you finished. Watching the same video twice, or on two days, makes two entries. A play
+counts once you have listened for 10 seconds. Plays made in [offline mode](#offline-mode) are kept on
+the device and sent once you are back online.
+
+- **Stats** shows your listening over time (by day, week or month, audio and video apart), your
+  current and longest streak, the hours you usually listen at, your most played items, channels and
+  tags, and what you played on this day in earlier years. The **History** panel lists every play for
+  a day: pick one on the calendar or with the date picker, or search everything you have ever played
+  by title or channel. History is personal: an admin's all-users view does not show anyone else's.
+- **Downloads** can sort by **Plays**, filter to **Never played** (under **Filters**), and group into
+  **Watched date** folders, by year, month and day. Days follow your device's time zone.
+- **Keep play history stats** in your account menu (the menu under your username) turns recording
+  off. That only pauses it: what is already recorded stays until you choose **Clear play history**
+  at the bottom of the History panel. Resume positions are separate and are kept either way.
+
+History started the day this feature arrived. Anything you had played before then is listed once,
+on the day you last played it, without a listening time.
 
 ### Transcripts
 

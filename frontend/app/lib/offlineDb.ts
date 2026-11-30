@@ -16,7 +16,7 @@ import { CHUNK_SIZE, chunkIndexRange, sliceWithinChunks, type ByteRange } from "
 const DB_NAME = "yt-hoarder-offline"
 // Bumping this is the whole migration: every store below is created under an
 // `if (!contains)` guard, so an upgrade only ever adds what a version lacks.
-const DB_VERSION = 2
+const DB_VERSION = 3
 
 export const STORE_ITEMS = "items"
 export const STORE_CHUNKS = "chunks"
@@ -25,6 +25,7 @@ export const STORE_ASSETS = "assets"
 export const STORE_OUTBOX = "outbox"
 export const STORE_KV = "kv"
 export const STORE_PLAYLISTS = "playlists"
+export const STORE_PLAY_SESSIONS = "playSessions"
 
 /**
  * Where an item came from, which decides whether the budget may evict it.
@@ -68,6 +69,24 @@ export type OutboxEntry = {
   mediaId: number
   playbackPosition: number
   lastAccessed: string
+}
+
+/**
+ * A play-history session not yet accepted by the server.
+ *
+ * Unlike the position outbox this is one row per *session*, not per media item: two
+ * plays of one film are two history entries. Each re-save carries the session's whole
+ * running totals with a higher `seq`, so the row is always the latest snapshot, and a
+ * flush deletes only the `seq` it sent — a newer snapshot written meanwhile survives.
+ * `userId` keeps one account's plays from being sent under another's cookie on a
+ * shared device.
+ */
+export type PendingPlaySession = {
+  sessionUuid: string
+  userId: number
+  seq: number
+  body: Record<string, unknown>
+  queuedAt: number
 }
 
 /** The serialized media record from the API, kept so the library renders offline. */
@@ -127,9 +146,21 @@ export function openOfflineDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_PLAYLISTS)) {
         db.createObjectStore(STORE_PLAYLISTS, { keyPath: "id" })
       }
+      if (!db.objectStoreNames.contains(STORE_PLAY_SESSIONS)) {
+        db.createObjectStore(STORE_PLAY_SESSIONS, { keyPath: "sessionUuid" })
+      }
     }
 
-    open.onsuccess = () => resolve(open.result)
+    open.onsuccess = () => {
+      const db = open.result
+      // Step aside when a newer build upgrades the schema; held open, this connection
+      // would block that upgrade in every other tab (and the new service worker).
+      db.onversionchange = () => {
+        db.close()
+        dbPromise = null
+      }
+      resolve(db)
+    }
     open.onerror = () => reject(open.error)
     // Another tab holds an old version open; failing loudly beats hanging forever.
     open.onblocked = () => reject(new Error("offline database upgrade blocked by another tab"))
@@ -342,4 +373,41 @@ export function allPlaylists(): Promise<OfflinePlaylist[]> {
   return withStore(STORE_PLAYLISTS, "readonly", (tx) =>
     promisify<OfflinePlaylist[]>(tx.objectStore(STORE_PLAYLISTS).getAll())
   )
+}
+
+// --- play sessions ---------------------------------------------------------
+
+/** Store a session snapshot unless one at least as new is already there. */
+export function putPendingSession(entry: PendingPlaySession): Promise<void> {
+  return withStore(STORE_PLAY_SESSIONS, "readwrite", async (tx) => {
+    const store = tx.objectStore(STORE_PLAY_SESSIONS)
+    const existing = await promisify<PendingPlaySession | undefined>(store.get(entry.sessionUuid))
+    if (!existing || existing.seq <= entry.seq) store.put(entry)
+  })
+}
+
+export function readPendingSessions(userId: number): Promise<PendingPlaySession[]> {
+  return withStore(STORE_PLAY_SESSIONS, "readonly", async (tx) => {
+    const all = await promisify<PendingPlaySession[]>(
+      tx.objectStore(STORE_PLAY_SESSIONS).getAll()
+    )
+    return all.filter((entry) => entry.userId === userId)
+  })
+}
+
+/** Delete a sent snapshot, but only if nothing newer replaced it while it was in flight. */
+export function deletePendingSessionIf(sessionUuid: string, seq: number): Promise<void> {
+  return withStore(STORE_PLAY_SESSIONS, "readwrite", async (tx) => {
+    const store = tx.objectStore(STORE_PLAY_SESSIONS)
+    const existing = await promisify<PendingPlaySession | undefined>(store.get(sessionUuid))
+    if (existing && existing.seq === seq) store.delete(sessionUuid)
+  })
+}
+
+export function clearPendingSessions(userId: number): Promise<void> {
+  return withStore(STORE_PLAY_SESSIONS, "readwrite", async (tx) => {
+    const store = tx.objectStore(STORE_PLAY_SESSIONS)
+    const all = await promisify<PendingPlaySession[]>(store.getAll())
+    for (const entry of all) if (entry.userId === userId) store.delete(entry.sessionUuid)
+  })
 }

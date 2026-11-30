@@ -31,6 +31,7 @@ export type OfflineLibraryQuery = {
   sortDirection?: string | null
   tagIds?: number[] | null
   minRating?: number | null
+  neverPlayed?: boolean
   pageSize?: number
 }
 
@@ -48,7 +49,7 @@ export async function playableRecords(): Promise<MediaRecord[]> {
 }
 
 /**
- * Mirrors _build_search_condition: '||' splits first, then '&&', so '&&' binds
+ * Mirrors build_search_condition: '||' splits first, then '&&', so '&&' binds
  * tighter. Single '&' / '|' stay literal, which is what keeps 'Law & Order'
  * matching. Returns true when the search parses to no usable terms.
  */
@@ -116,8 +117,11 @@ export function sortRecords<T extends MediaRecord>(
   const field = sortBy || "downloaded_at"
   const factor = sortDirection === "asc" ? 1 : -1
   // Sorted by field name against the flat serialized record, which already carries
-  // the playback and rating columns the online sort reaches through joins.
-  return [...records].sort((a, b) => factor * compareValues(a[field], b[field]))
+  // the playback and rating columns the online sort reaches through joins. The one
+  // exception is play_count, which the server coalesces to 0 rather than sorting
+  // unplayed items last.
+  const value = (record: T) => (field === "play_count" ? (record.play_count ?? 0) : record[field])
+  return [...records].sort((a, b) => factor * compareValues(value(a), value(b)))
 }
 
 export async function fetchOfflineLibrary({
@@ -127,6 +131,7 @@ export async function fetchOfflineLibrary({
   sortDirection,
   tagIds,
   minRating,
+  neverPlayed = false,
   pageSize = OFFLINE_PAGE_SIZE,
 }: OfflineLibraryQuery): Promise<{ pageCount: number; tableRows: MediaRecord[] }> {
   let rows = searchRecords(await playableRecords(), search)
@@ -142,6 +147,12 @@ export async function fetchOfflineLibrary({
 
   if (minRating != null) {
     rows = rows.filter((row) => typeof row.rating === "number" && row.rating >= minRating)
+  }
+
+  if (neverPlayed) {
+    // As the server decides it: no play in history and no resume position. Both come
+    // from the record as last fetched, so a play made offline doesn't count yet.
+    rows = rows.filter((row) => !row.last_accessed && !((row.play_count as number) > 0))
   }
 
   rows = sortRecords(rows, sortBy, sortDirection)

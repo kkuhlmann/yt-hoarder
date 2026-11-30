@@ -30,6 +30,7 @@ const doc = (
     playable: false,
     rating: null,
     access_count: 0,
+    play_count: 0,
     playback_position: null,
     owner_id: 1,
     transcript_task_status: null,
@@ -157,9 +158,15 @@ describe("parsePlayerInfo", () => {
     expect(parsePlayerInfo(message)).toEqual({ currentTime: 12.5 })
   })
 
-  it("reads whether it is playing", () => {
-    expect(parsePlayerInfo({ info: { playerState: 1 } })).toEqual({ playing: true })
-    expect(parsePlayerInfo({ info: { playerState: 2 } })).toEqual({ playing: false })
+  it("reads whether it is playing, or has ended", () => {
+    expect(parsePlayerInfo({ info: { playerState: 1 } })).toEqual({ playing: true, ended: false })
+    expect(parsePlayerInfo({ info: { playerState: 2 } })).toEqual({ playing: false, ended: false })
+    expect(parsePlayerInfo({ info: { playerState: 0 } })).toEqual({ playing: false, ended: true })
+  })
+
+  it("reads the playback rate", () => {
+    expect(parsePlayerInfo({ info: { playbackRate: 1.5 } })).toEqual({ playbackRate: 1.5 })
+    expect(parsePlayerInfo({ info: { playbackRate: 0 } })).toEqual({})
   })
 
   it.each([["not json"], [{ event: "onReady" }], [null]])("ignores %o", (message) => {

@@ -17,7 +17,7 @@ export function MediaInfo({
   url,
   urlLabel,
   releaseTimestamp,
-  accessCount,
+  playCount,
   rating,
   onRate,
 }: {
@@ -27,7 +27,7 @@ export function MediaInfo({
   /** Shown in place of the raw URL. */
   urlLabel?: string
   releaseTimestamp?: string | null
-  accessCount?: number
+  playCount?: number
   rating?: number | null
   onRate?: (rating: number | null) => void
 }) {
@@ -50,7 +50,7 @@ export function MediaInfo({
           {urlLabel ?? url}
         </a>
       )}
-      {(releaseTimestamp || accessCount !== undefined) && (
+      {(releaseTimestamp || playCount !== undefined) && (
         <div className="flex items-center justify-center gap-4 text-xs text-text-muted font-mono mt-1">
           {releaseTimestamp && (
             <span className="flex items-center gap-1">
@@ -58,10 +58,10 @@ export function MediaInfo({
               {formatDate(releaseTimestamp)}
             </span>
           )}
-          {accessCount !== undefined && (
+          {playCount !== undefined && (
             <span className="flex items-center gap-1">
               <EyeIcon className="h-3 w-3" />
-              {accessCount} {accessCount === 1 ? "play" : "plays"}
+              {playCount} {playCount === 1 ? "play" : "plays"}
             </span>
           )}
         </div>

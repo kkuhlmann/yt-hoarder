@@ -26,6 +26,7 @@ dependencies = [
     "yt-dlp[default,curl-cffi]>=2026.11.23",
     "python-multipart>=0.0.32",
     "mcp>=2.3,<3",
+    "tzdata>=2026.3",
 ]
 [tool.ruff]
 line-length = 100

@@ -6,7 +6,9 @@ import {
   allItems,
   allPlaylists,
   clearOutboxEntries,
+  clearPendingSessions,
   deleteItem,
+  deletePendingSessionIf,
   enqueueOutbox,
   getAsset,
   getItem,
@@ -15,7 +17,9 @@ import {
   putChunk,
   putItem,
   putMeta,
+  putPendingSession,
   readOutbox,
+  readPendingSessions,
   readRange,
   replacePlaylists,
   storedBytesOf,
@@ -23,6 +27,7 @@ import {
   usedBytes,
   type OfflineItem,
   type OfflinePlaylist,
+  type PendingPlaySession,
 } from "./offlineDb"
 import { CHUNK_SIZE } from "./offlineRange"
 
@@ -199,5 +204,58 @@ describe("playlist snapshot", () => {
     await replacePlaylists([])
 
     expect(await allPlaylists()).toEqual([])
+  })
+})
+
+describe("pending play sessions", () => {
+  const pending = (
+    sessionUuid: string,
+    seq: number,
+    userId = 1
+  ): PendingPlaySession => ({
+    sessionUuid,
+    userId,
+    seq,
+    body: { listened_seconds: seq * 10 },
+    queuedAt: seq,
+  })
+
+  it("keeps the newest snapshot of a session, whatever order they arrive in", async () => {
+    await putPendingSession(pending("a", 3))
+    await putPendingSession(pending("a", 2))
+    expect((await readPendingSessions(1)).map((e) => e.seq)).toEqual([3])
+
+    await putPendingSession(pending("a", 5))
+    expect((await readPendingSessions(1)).map((e) => e.seq)).toEqual([5])
+  })
+
+  it("keeps one row per session, not per media item", async () => {
+    await putPendingSession(pending("a", 1))
+    await putPendingSession(pending("b", 1))
+    expect(await readPendingSessions(1)).toHaveLength(2)
+  })
+
+  it("returns only the given user's sessions", async () => {
+    await putPendingSession(pending("a", 1, 1))
+    await putPendingSession(pending("b", 1, 2))
+    expect((await readPendingSessions(2)).map((e) => e.sessionUuid)).toEqual(["b"])
+  })
+
+  it("deletes a sent snapshot but not a newer one written while it was in flight", async () => {
+    await putPendingSession(pending("a", 1))
+    await putPendingSession(pending("a", 2))
+    await deletePendingSessionIf("a", 1)
+    expect((await readPendingSessions(1)).map((e) => e.seq)).toEqual([2])
+
+    await deletePendingSessionIf("a", 2)
+    expect(await readPendingSessions(1)).toEqual([])
+  })
+
+  it("clears one user's sessions only", async () => {
+    await putPendingSession(pending("a", 1, 1))
+    await putPendingSession(pending("b", 1, 2))
+    await clearPendingSessions(1)
+    expect(await readPendingSessions(1)).toEqual([])
+    expect(await readPendingSessions(2)).toHaveLength(1)
   })
 })

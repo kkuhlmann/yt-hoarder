@@ -37,3 +37,20 @@ export function formatPeriodLabel(period: unknown, granularity: Granularity): st
   const prefix = granularity === "week" ? "W/O " : ""
   return `${prefix}${months[parseInt(m) - 1]} ${parseInt(d)}`
 }
+
+/** Listening time for tiles and lists: "45m", "3h 20m", "128h". */
+export function formatListenTime(seconds: number): string {
+  if (!seconds || seconds <= 0) return "0m"
+  if (seconds < 60) return "<1m"
+  const totalMinutes = Math.floor(seconds / 60)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (hours === 0) return `${minutes}m`
+  if (hours >= 100) return `${hours.toLocaleString()}h`
+  return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+}
+
+/** Seconds as hours for a chart axis, to one decimal. */
+export function toHours(seconds: number): number {
+  return Math.round((seconds / 3600) * 10) / 10
+}

@@ -6,12 +6,21 @@ import { apiUrl } from "@/app/lib/api"
 import { mediaApi } from "@/app/lib/mediaApi"
 import { saveRating } from "@/app/_hooks/useMediaActions"
 import { useOffline } from "@/app/context/OfflineContext"
+import type { PlayContext } from "@/app/lib/playHistory"
 
 // Virtual (non-DB) playlist ids for on-the-fly queues: the tag-based "Tag Mix",
 // and the media library's current filter. Negative so they can never collide
 // with a real playlist id, and truthy so autoplay and footer context activate.
 export const TAG_MIX_PLAYLIST_ID = -1
 export const LIBRARY_MIX_PLAYLIST_ID = -2
+
+/** Where a play came from, for the history: a real playlist, a virtual mix, or the library. */
+export function playSourceOf(playlistId: number | null | undefined): PlayContext {
+  if (playlistId === TAG_MIX_PLAYLIST_ID) return { source: "tag_mix" }
+  if (playlistId === LIBRARY_MIX_PLAYLIST_ID) return { source: "library_queue" }
+  if (playlistId && playlistId > 0) return { source: "playlist", playlistId }
+  return { source: "library" }
+}
 
 const isVirtualPlaylist = (playlistId: number) => playlistId < 0
 
@@ -39,7 +48,8 @@ type MediaPlayerState = {
   duration?: number
   url?: string
   release_timestamp?: string
-  access_count?: number
+  /** Times the viewer has played it, from their play history. */
+  play_count?: number
   rating?: number | null
   isClip?: boolean
   thumbnail_path?: string
@@ -246,7 +256,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
           return {
             ...prev,
             release_timestamp: data.release_timestamp ?? undefined,
-            access_count: data.access_count ?? undefined,
+            play_count: data.play_count ?? undefined,
             rating: data.rating ?? null,
             url: data.url ?? prev.url ?? undefined,
             // Resolves lock-screen artwork for openers that lack it (e.g. clips,

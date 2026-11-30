@@ -6,8 +6,9 @@ This module contains:
 """
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from models import AudioQuality, DownloadQuality, JobType, MediaType, TaskStatus
 
@@ -192,6 +193,36 @@ class PlaybackStateUpdate(BaseModel):
 
     playback_position: float | None = None
     last_accessed: datetime | None = None
+
+
+PlaySource = Literal['library', 'playlist', 'tag_mix', 'library_queue', 'embed', 'clip_source']
+PlayDevice = Literal['mobile', 'desktop']
+
+
+class PlaySessionUpsert(BaseModel):
+    """A play session's running totals, re-sent whole on every heartbeat.
+
+    Idempotent by design: counters only ever grow server-side, so a replayed or reordered
+    heartbeat can't shrink a session. Title, channel and duration are taken from the media
+    row, never from here.
+    """
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    media_details_id: int
+    started_at: datetime
+    ended_at: datetime
+    listened_seconds: float = Field(ge=0)
+    media_seconds: float = Field(ge=0)
+    start_position: float | None = Field(default=None, ge=0)
+    end_position: float | None = Field(default=None, ge=0)
+    max_position: float | None = Field(default=None, ge=0)
+    # The player reached the end (an `ended` event), as opposed to merely getting close.
+    ended: bool = False
+    source: PlaySource
+    playlist_id: int | None = None
+    device: PlayDevice | None = None
+    offline: bool = False
 
 
 class MediaStats(BaseModel):

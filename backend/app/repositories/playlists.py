@@ -13,6 +13,7 @@ from models import (
     Playlist,
     PlaylistAccess,
     PlaylistMedia,
+    PlaySession,
     SourceType,
     utc_now,
 )
@@ -561,7 +562,7 @@ def _apply_media_sort(stmt, sort_by: str, sort_direction: str):
 
 
 async def _fetch_playback_state(session, media_ids: list[int], user_id: int) -> dict[int, dict]:
-    """Per-user playback position/last-accessed/access-count for a page."""
+    """Per-user playback position, last-accessed, access count and play count for a page."""
     if not media_ids:
         return {}
     stmt = select(
@@ -576,7 +577,7 @@ async def _fetch_playback_state(session, media_ids: list[int], user_id: int) -> 
         )
     )
     result = await session.execute(stmt)
-    return {
+    state = {
         row.media_details_id: {
             'playback_position': row.playback_position,
             'last_accessed': row.last_accessed,
@@ -584,6 +585,14 @@ async def _fetch_playback_state(session, media_ids: list[int], user_id: int) -> 
         }
         for row in result
     }
+    counts = await session.execute(
+        select(PlaySession.media_details_id, func.count())
+        .where(PlaySession.user_id == user_id, PlaySession.media_details_id.in_(media_ids))
+        .group_by(PlaySession.media_details_id)
+    )
+    for media_id, plays in counts:
+        state.setdefault(media_id, {})['play_count'] = plays
+    return state
 
 
 async def reorder_media(playlist_id: int, media_details_id: int, new_position: int) -> bool:

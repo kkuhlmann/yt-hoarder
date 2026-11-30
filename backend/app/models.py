@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
@@ -178,6 +179,11 @@ class User(SQLModel, table=True):
     password_changed_at: datetime | None = Field(default=None)
     recovery_code_hash: str | None = Field(default=None)
     recovery_code_expires_at: datetime | None = Field(default=None)
+
+    keep_play_history: bool = Field(default=True)
+    # Session writes that started before this are discarded, so another device's offline
+    # outbox can't bring cleared history back.
+    play_history_cleared_at: datetime | None = Field(default=None)
 
 
 class TokenScope(str, Enum):
@@ -777,6 +783,54 @@ class PlaybackState(SQLModel, table=True):
     playback_position: float | None = None
     last_accessed: datetime | None = None
     access_count: int = Field(default=0)
+
+
+class PlaySession(SQLModel, table=True):
+    """One play of one media item by one user: each rewatch, or each day, is its own row.
+
+    The client names the session (`session_uuid`) and re-sends its running totals, so the
+    upsert is idempotent and replays from an offline outbox are harmless. Title, channel,
+    type and duration are snapshotted server-side when the row is created, so history
+    outlives a hard delete (media id goes NULL) or a revoked share.
+
+    `imported` rows were seeded from `playback_state` when history was introduced: they mark
+    that an item was played, and when it last was, but carry no listening time at all.
+    """
+
+    __tablename__ = 'play_sessions'
+    __table_args__ = (
+        UniqueConstraint('session_uuid', name='uq_play_sessions_session_uuid'),
+        Index('ix_play_sessions_user_started', 'user_id', 'started_at'),
+        Index('ix_play_sessions_user_media', 'user_id', 'media_details_id'),
+        Index('ix_play_sessions_media_details_id', 'media_details_id'),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    session_uuid: uuid.UUID
+    user_id: int = Field(foreign_key='users.id', ondelete='CASCADE')
+    media_details_id: int | None = Field(
+        default=None, foreign_key='media_details.id', ondelete='SET NULL'
+    )
+    playlist_id: int | None = Field(default=None, foreign_key='playlists.id', ondelete='SET NULL')
+
+    title: str | None = None
+    channel: str | None = None
+    media_type: MediaType
+    duration: float | None = None
+
+    started_at: datetime
+    ended_at: datetime
+    listened_seconds: float = Field(default=0)
+    media_seconds: float = Field(default=0)
+    start_position: float | None = None
+    end_position: float | None = None
+    max_position: float | None = None
+    completed: bool = Field(default=False)
+
+    source: str = Field(max_length=20)
+    device: str | None = Field(default=None, max_length=10)
+    offline: bool = Field(default=False)
+    imported: bool = Field(default=False)
 
 
 # Default settings values - used for reset functionality

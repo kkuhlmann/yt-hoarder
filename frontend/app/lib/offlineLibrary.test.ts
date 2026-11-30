@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach } from "vitest"
 
 import { openOfflineDb, putItem, putMeta, type OfflineItem } from "./offlineDb"
 import {
+  fetchOfflineLibrary,
   fetchOfflineStats,
   matchesSearch,
   offlineTags,
@@ -141,5 +142,48 @@ describe("stats and tags from the device", () => {
       { id: 1, name: "talks" },
       { id: 3, name: "tech" },
     ])
+  })
+})
+
+describe("plays offline", () => {
+  const played = (id: number, extra: Record<string, unknown>) =>
+    ({ id, title: `t${id}`, ...extra }) as MediaRecord
+
+  it("sorts unplayed items as zero plays, as the server does", () => {
+    const rows = [played(1, {}), played(2, { play_count: 3 }), played(3, { play_count: 1 })]
+    expect(sortRecords(rows, "play_count", "desc").map((r) => r.id)).toEqual([2, 3, 1])
+    expect(sortRecords(rows, "play_count", "asc").map((r) => r.id)).toEqual([1, 3, 2])
+  })
+
+  it("keeps only items with neither a play nor a resume position", async () => {
+    const db = await openOfflineDb()
+    const stores = Array.from(db.objectStoreNames)
+    const tx = db.transaction(stores, "readwrite")
+    for (const name of stores) tx.objectStore(name).clear()
+    await new Promise((resolve) => (tx.oncomplete = resolve))
+
+    const records = [
+      played(1, { play_count: 2 }),
+      played(2, { last_accessed: "2026-01-01T00:00:00" }),
+      played(3, { play_count: 0 }),
+    ]
+    for (const record of records) {
+      await putItem({
+        id: record.id,
+        pinned: false,
+        source: "manual",
+        bytes: 1,
+        contentType: "video/mp4",
+        chunkCount: 1,
+        chunksStored: 1,
+        complete: true,
+        addedAt: 1,
+        lastPlayedAt: 0,
+      })
+      await putMeta(record.id, record)
+    }
+
+    const { tableRows } = await fetchOfflineLibrary({ neverPlayed: true })
+    expect(tableRows.map((r) => r.id)).toEqual([3])
   })
 })

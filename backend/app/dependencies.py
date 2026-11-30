@@ -7,8 +7,9 @@ import math
 from dataclasses import dataclass
 from functools import partial
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Query, Request, status
 
+from local_time import resolve_tz
 from models import TokenScope
 from rate_limit import (
     EXTENSION_AUTH_FAIL_LIMITER,
@@ -240,3 +241,11 @@ get_accessible_clip = entity_access_dependency(
 get_accessible_playlist = entity_access_dependency(
     playlists_repo.get_playlist_by_id, 'Playlist', pa_repo.check_playlist_access_or_raise
 )
+
+
+def checked_tz(tz: str | None = Query(default=None, description='IANA zone, e.g. Europe/Berlin')):
+    """The caller's time zone for local-date grouping; UTC when absent, 400 when unknown."""
+    try:
+        return resolve_tz(tz)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e

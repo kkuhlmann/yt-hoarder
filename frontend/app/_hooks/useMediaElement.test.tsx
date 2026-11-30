@@ -16,6 +16,20 @@ vi.mock("@/app/context/MediaPlayerContext", () => ({
   useMediaPlayer: () => ({ notePlaybackPosition }),
 }))
 
+const historyTicks: { mediaId: number }[] = []
+const historyEnded = vi.fn()
+vi.mock("@/app/lib/playHistory", () => ({
+  installUnloadHooks: () => {},
+  playHistory: {
+    driver: () => ({
+      tick: (sample: { mediaId: number }) => historyTicks.push(sample),
+      seeking: () => {},
+      ended: () => historyEnded(),
+      close: () => {},
+    }),
+  },
+}))
+
 const { useMediaElement } = await import("./useMediaElement")
 
 // RTL's automatic cleanup never registers with globals off — see .claude/rules/frontend.md.
@@ -23,6 +37,8 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   savePlaybackPosition.mockClear()
+  historyTicks.length = 0
+  historyEnded.mockClear()
 })
 
 const stream = (id: number) => apiUrl(mediaApi.stream(id))
@@ -134,5 +150,30 @@ describe("useMediaElement auto-advance", () => {
     expect(setSrc).not.toHaveBeenCalled()
     expect(play).not.toHaveBeenCalled()
     expect(onEnded).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("useMediaElement play history", () => {
+  const LIBRARY = { source: "library" as const }
+
+  it("credits an auto-advanced track to its own id before the render names it", () => {
+    const { element } = mount({ id: 1, initialDuration: 300, autoAdvance: NEXT, history: LIBRARY })
+    tick(element, 30)
+    expect(historyTicks.at(-1)?.mediaId).toBe(1)
+
+    end(element)
+    expect(historyEnded).toHaveBeenCalledOnce()
+    // The page may stay suspended, render and all, for the whole of the next track.
+    tick(element, 61)
+    expect(historyTicks.at(-1)?.mediaId).toBe(2)
+  })
+
+  it("records nothing without a history context, or for a clip", () => {
+    const plain = mount({ id: 1, initialDuration: 300 })
+    tick(plain.element, 30)
+    cleanup()
+    const clip = mount({ id: 1, initialDuration: 300, isClip: true, history: LIBRARY })
+    tick(clip.element, 30)
+    expect(historyTicks).toEqual([])
   })
 })

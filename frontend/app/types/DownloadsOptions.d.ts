@@ -38,6 +38,8 @@ export type Download = {
   playback_position?: number
   last_accessed?: string
   access_count?: number
+  /** Times the viewer has played it, from their play history. */
+  play_count?: number
   status?: string
   transcript_block_count?: number
   owner_id?: number
@@ -48,7 +50,7 @@ export type Download = {
 export type { SortDirection } from "@/app/_hooks/useTriStateSort"
 
 // Grouping ("group by" folder view) on the Downloads grid
-export type GroupDim = "channel" | "tag" | "downloaded" | "released"
+export type GroupDim = "channel" | "tag" | "downloaded" | "released" | "watched"
 
 export type MediaGroup = {
   key: string
@@ -68,9 +70,11 @@ export type MediaGroup = {
 export type GroupLeafFilter = {
   channel?: string
   untagged?: boolean
-  dateField?: "downloaded" | "released"
+  dateField?: "downloaded" | "released" | "watched"
   year?: number
   month?: number
+  /** Watched only: it drills one level deeper, to the day. */
+  day?: number
 }
 
 export type MediaStats = {
