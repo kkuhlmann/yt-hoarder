@@ -7,6 +7,8 @@ import { RankedBarList, type RankedBarItem } from "./RankedBarList"
 import { StatsPanel } from "./StatsPanel"
 import type { ChartColors } from "./useChartTheme"
 
+const DESCRIPTION = "From your play history: each play is counted once, with the time you actually spent listening."
+
 const plays = (n: number) => `${n.toLocaleString()} play${n === 1 ? "" : "s"}`
 
 function List({ title, items, color, format }: {
@@ -37,7 +39,7 @@ export function TopListeningSection({
   // Kept on the page when empty, as the section nav links here.
   if (top.items.length === 0 && top.rewatched.length === 0) {
     return (
-      <StatsPanel id="top-listening" title="Most Played">
+      <StatsPanel id="top-listening" title="Most Played" description={DESCRIPTION}>
         <NoListeningTime />
       </StatsPanel>
     )
@@ -54,10 +56,10 @@ export function TopListeningSection({
   })
 
   return (
-    <StatsPanel id="top-listening" title="Most Played">
+    <StatsPanel id="top-listening" title="Most Played" description={DESCRIPTION}>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <List
-          title="Items by time"
+          title="Most listened to, by time"
           color={colors.matrix}
           format={formatListenTime}
           items={top.items.map((e) =>
@@ -65,7 +67,7 @@ export function TopListeningSection({
           )}
         />
         <List
-          title="Most replayed"
+          title="Most replayed, by plays (2+)"
           color={colors.purple}
           format={(v) => `${v}×`}
           items={top.rewatched.map((e) =>
@@ -73,13 +75,13 @@ export function TopListeningSection({
           )}
         />
         <List
-          title="Channels by time"
+          title="Channels, by time"
           color={colors.blue}
           format={formatListenTime}
           items={top.channels.map((c) => ({ label: c.channel, value: c.seconds, sub: plays(c.plays) }))}
         />
         <List
-          title="Tags by time"
+          title="Tags, by time"
           color={colors.orange}
           format={formatListenTime}
           items={top.tags.map((t) => ({ label: t.name, value: t.seconds, sub: plays(t.plays) }))}
