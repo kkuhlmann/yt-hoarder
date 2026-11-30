@@ -5,6 +5,7 @@ import { FunnelIcon, ChevronDownIcon } from "@heroicons/react/20/solid"
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover"
 import { TagFilterBody } from "@/app/_components/TagFilter"
 import { StarRating } from "@/app/_components/StarRating"
+import { Switch } from "@/components/ui/switch"
 import { TagInfo } from "@/app/types/DownloadsOptions"
 
 type FiltersPopoverProps = {
@@ -13,6 +14,9 @@ type FiltersPopoverProps = {
   onTagsChange: (tagIds: number[]) => void
   minRating: number | null
   onRatingChange: (minRating: number | null) => void
+  /** The "Never played" row shows only where a handler is given to act on it. */
+  neverPlayed?: boolean
+  onNeverPlayedChange?: (neverPlayed: boolean) => void
 }
 
 const filterTitle = (star: number, isSelected: boolean) =>
@@ -24,13 +28,17 @@ export function FiltersPopover({
   onTagsChange,
   minRating,
   onRatingChange,
+  neverPlayed = false,
+  onNeverPlayedChange,
 }: FiltersPopoverProps) {
   const [open, setOpen] = useState(false)
-  const activeCount = (selectedTagIds.length > 0 ? 1 : 0) + (minRating !== null ? 1 : 0)
+  const activeCount =
+    (selectedTagIds.length > 0 ? 1 : 0) + (minRating !== null ? 1 : 0) + (neverPlayed ? 1 : 0)
 
   const clearAll = () => {
     onTagsChange([])
     onRatingChange(null)
+    onNeverPlayedChange?.(false)
   }
 
   return (
@@ -78,6 +86,18 @@ export function FiltersPopover({
             titleFor={filterTitle}
           />
         </div>
+        {onNeverPlayedChange && (
+          <label className="flex items-center justify-between gap-2 px-3 py-2 border-t border-border cursor-pointer">
+            <span className="text-[10px] uppercase tracking-wide font-mono text-text-muted">
+              Never played
+            </span>
+            <Switch
+              checked={neverPlayed}
+              onCheckedChange={onNeverPlayedChange}
+              aria-label="Only media you've never played"
+            />
+          </label>
+        )}
         {activeCount > 0 && (
           <div className="border-t border-border p-1">
             <button

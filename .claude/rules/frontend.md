@@ -27,7 +27,9 @@ paths:
 - **Deep links `/?media=<id>&t=<s>`** (what MCP results hand to agents) are parsed once in `page.tsx`'s `useState` initializer, stripped from the address bar on mount, and played by `useDeepLinkPlayback` inside `DownloadsCard`, because the inline `VideoPlayer` only exists there. A transcript-only item has no file, so its link opens the embed page instead (`onTranscript`). A query on `/` rather than a path because the static export has no router; it survives sign-in because `AuthGuard` never navigates. An aborted run (StrictMode's double mount) must not mark the link handled, or the second mount has nothing to play
 - `media/MediaClipEditor.tsx` is the single surface behind every scissors action (`media/actions.tsx`), dispatching on `media_type`. Note `MediaListView`'s `onClip` is optional and the scissors button renders regardless, so a new list surface that forgets to pass it gets a **silently dead button**
 - **An item with no file is clipped on its own page, not through a scissors action**: `EmbedMediaPage` owns the `useClipEditor` and renders `media/EmbedClipControls.tsx` under the YouTube embed (YouTube only, hidden offline), and the server cuts the section from YouTube. The editor lives in the page because the page owns the embed it seeks. With no media element, `useClipEditor`'s loop follows the reported `currentTime` and seeks through `onSeek`. Its slider zooms like the video editor's, but with `useZoom`'s `anchorOnSelection`: with no waveform the slider is the only view, so zooming about the media's centre would leave the selection out of sight with both handles pinned to an edge. The save dialog's Audio / Video choice exists only there: a clip of a file is always the file's type, and the server 400s a mismatch
+- **Stats' listening sections load through `stats/usePlayHistoryStats.ts`, outside `useStats`' `Promise.all`**, and never send `adminParam`: history is the caller's own, and a failure there must not blank the library stats. `stats/CalendarHeatmap.tsx` keys days with `localDateKey`, never `toISOString`, which names the UTC day and so shifts cells by one for part of every day anywhere off UTC. Plays started from Stats go through the deep-link path (`page.tsx`'s `playFromStats`), which already picks audio, video or embed.
 - `TagMixView.tsx` plays through `MediaPlayerContext` under the sentinel `TAG_MIX_PLAYLIST_ID`, and renders through the same `MediaListView`/`media/columns.tsx` as the library, so mix rows get the library's actions for free
+- **`ColumnsPopover` stores overrides, not a column list** (`useColumnVisibility`, one `mediaColumns` key for every media table). A key's absence leaves the column's `breakpoint` in charge, `true` shows it at every table width, `false` drops it. A box set back to what the current width shows deletes its key, so the default layout stays responsive. Overrides reach only `DataTable`'s desktop table; the mobile cards ignore them. A column joins the picker by setting `hideable` in `media/columns.tsx`, and needs a plain-string `label` to appear there
 
 ## The media page and transcripts
 
@@ -162,7 +164,26 @@ still waits for the foreground. Two things keep the render that follows from und
   set, the start-time effect doesn't seek it back, and `timeupdate` is ignored until the render
   catches up. Otherwise the new track's position would be saved under the finished track's id.
 
-`useAudioAnalyser.ts` - Feeds the visualizer's `AnalyserNode` by routing the real `<audio>` element through `ctx.createMediaElementSource(el)` (per-element WeakMap-cached graph, since that call may run only ONCE per element; a parallel strong `liveGraphs` list closes contexts whose element has left the DOM, bounding live AudioContexts over a long session). **Desktop-only by design, and that gate IS the iOS protection:** `createMediaElementSource` reroutes the element's native output into the AudioContext, and on iOS the browser suspends that context on screen-lock → **silences lock-screen/background audio**, with no way to un-route the element. So `getOrCreateGraph` calls `isDesktop()` (UA-based iOS/iPadOS detection + `(pointer: coarse)`) and returns null on any iOS or touch device — no AudioContext is ever created there, the `<audio>` tag stays plain and untouched, and the visualizer simply stays inert. Tapping the element via `captureStream()` → `createMediaStreamSource` looks like a way to avoid the reroute and keep the graph everywhere; it is not, because WebKit doesn't implement `captureStream` — that route is desktop-only too, minus the explicit gate. **CORS:** the real `<audio>` still needs `crossOrigin="use-credentials"` (`MediaPlayer.tsx`) or a tainted cross-origin element yields zeroed frequency data. `ensureStarted()` (called from the visualizer toggle click) creates/resumes the graph inside a user gesture — outside one the context stays suspended and the audio routes into a silent graph; a `visibilitychange` + `pointerdown`/`touchend` effect resumes it after the browser auto-suspends on tab background. `enabled`/`isPlaying` are mirrored into refs from a **commit-phase effect**, not during render, so the rAF-driven `getBars`/`isActive` read fresh values without re-creating the memoized handle.
+**Play history is recorded by `lib/playHistory.ts`, fed from `useMediaElement` and `YouTubeEmbed`.**
+Each player gets a `PlayDriver`, and the recorder turns its samples into sessions that the server
+upserts by UUID (see `.claude/rules/backend-domains.md`). Six rules hold it together:
+- **Recording is opt-in, through the `history` prop.** `MediaClipEditor` and `ClipsCard`'s source
+  viewer play with `isClip={false}`, so an opt-out would log clip editing as watching. Clip playback
+  never records, because its id is a clip's, not a media item's.
+- **The effect is keyed on the element alone**, so a render never splits a session. Ticks are credited
+  to `adoptedRef.current?.id ?? idRef.current`, for the same reason the position save checks
+  `adoptedRef`: a locked iPhone can play a whole auto-advanced track before the render naming it.
+- **It never touches the element.** Anything that pauses or seeks it would stop lock-screen audio.
+- **Time counts only when the position moves with the clock** (×rate, with slack). A seek counts for
+  nothing, while time the page spent suspended on iOS, where position and clock moved together, is
+  credited.
+- **Open sessions sit in a module registry keyed by media id** and resume for 30 minutes after their
+  last tick. StrictMode's double effects, the audio bar ↔ media page switch and `EmbedMediaPage`'s
+  keyed remount would otherwise each start a new session.
+- **Page hide sends a `keepalive` fetch *and* queues a copy in IndexedDB.** The copy covers a beacon
+  that never lands, and replaying a duplicate is harmless.
+
+`useAudioAnalyser.ts` - Feeds the visualizer's `AnalyserNode` by routing the real `<audio>` element through `ctx.createMediaElementSource(el)` (per-element WeakMap-cached graph, since that call may run only ONCE per element; a parallel strong `liveGraphs` list closes contexts whose element has left the DOM, bounding live AudioContexts over a long session). **Desktop-only by design, and that gate IS the iOS protection:** `createMediaElementSource` reroutes the element's native output into the AudioContext, and on iOS the browser suspends that context on screen-lock → **silences lock-screen/background audio**, with no way to un-route the element. So `getOrCreateGraph` calls `isDesktop()` (`lib/device.ts`; UA-based iOS/iPadOS detection + `(pointer: coarse)`) and returns null on any iOS or touch device — no AudioContext is ever created there, the `<audio>` tag stays plain and untouched, and the visualizer simply stays inert. Tapping the element via `captureStream()` → `createMediaStreamSource` looks like a way to avoid the reroute and keep the graph everywhere; it is not, because WebKit doesn't implement `captureStream` — that route is desktop-only too, minus the explicit gate. **CORS:** the real `<audio>` still needs `crossOrigin="use-credentials"` (`MediaPlayer.tsx`) or a tainted cross-origin element yields zeroed frequency data. `ensureStarted()` (called from the visualizer toggle click) creates/resumes the graph inside a user gesture — outside one the context stays suspended and the audio routes into a silent graph; a `visibilitychange` + `pointerdown`/`touchend` effect resumes it after the browser auto-suspends on tab background. `enabled`/`isPlaying` are mirrored into refs from a **commit-phase effect**, not during render, so the rAF-driven `getBars`/`isActive` read fresh values without re-creating the memoized handle.
 
 ## Testing
 
@@ -268,6 +289,14 @@ Offline playback is a service worker (`sw/sw.ts`) plus an IndexedDB store
   when offline mode is on. That is the only path by which the list is loaded, and its filter and sort
   semantics deliberately mirror `repositories/media_details.py` (`&&` binding tighter than `||`, tags
   as "any of", `NULLS LAST`) so a query that works online doesn't quietly return nothing offline.
+- **Queued plays have their own store, `playSessions` (`DB_VERSION` 3), separate from the position
+  outbox.** The outbox keeps one row per media id and the latest position overwrites the last, which
+  would collapse two plays into one. `playSessions` keeps one row per session. Each entry carries its
+  `userId`, and `PlayHistorySync` (inside `AuthGuard`) flushes only the signed-in user's entries, so a
+  shared device never files one account's plays under another's cookie. An entry is deleted only if
+  its `seq` is still the one sent, so a newer snapshot written mid-flush survives. 401, 403, 429,
+  5xx and network failures keep entries; anything else drops them. `openOfflineDb` closes its
+  connection on `versionchange`, or a tab still open on an old build would block the next upgrade.
 - **Offline mode is a manual switch and never inferred from `navigator.onLine`** — a phone reports
   itself online on a captive portal. It is also what `AuthContext` consults to skip its 30×2s retry
   loop, which otherwise stalls an offline cold start on "Loading…" for a full minute.

@@ -132,3 +132,48 @@ describe("useDownloadGrouping in the Transcripts view", () => {
     expect(result.current.breadcrumb.dimLabel).toBe("Added date")
   })
 })
+
+describe("useDownloadGrouping watched date", () => {
+  async function lastParams() {
+    const axios = (await import("axios")).default as unknown as {
+      get: ReturnType<typeof vi.fn>
+    }
+    const [, config] = axios.get.mock.calls.at(-1) as [string, { params: Record<string, unknown> }]
+    return config.params
+  }
+
+  it("drills year, month, then day before reaching its leaf", async () => {
+    const { result } = renderHook(() => useDownloadGrouping(args))
+
+    act(() => result.current.setGroupDim("watched"))
+    expect(await lastParams()).toMatchObject({ group_by: "watched", level: "year" })
+    expect(typeof (await lastParams()).tz).toBe("string")
+
+    open(result, "2026")
+    expect(await lastParams()).toMatchObject({ level: "month", parent: "2026" })
+    open(result, "2026-03")
+    expect(result.current.atLeaf).toBe(false)
+    expect(await lastParams()).toMatchObject({ level: "day", parent: "2026-03" })
+
+    open(result, "2026-03-08")
+    expect(result.current.atLeaf).toBe(true)
+    expect(result.current.leaf?.filter).toEqual({
+      dateField: "watched",
+      year: 2026,
+      month: 3,
+      day: 8,
+    })
+  })
+
+  it("is labelled as the watched date", () => {
+    const { result } = renderHook(() => useDownloadGrouping(args))
+    act(() => result.current.setGroupDim("watched"))
+    expect(result.current.breadcrumb.dimLabel).toBe("Watched date")
+  })
+
+  it("passes the never-played filter to the folder query", async () => {
+    const { result } = renderHook(() => useDownloadGrouping({ ...args, neverPlayed: true }))
+    act(() => result.current.setGroupDim("channel"))
+    expect(await lastParams()).toMatchObject({ never_played: true })
+  })
+})

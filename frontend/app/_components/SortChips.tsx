@@ -7,6 +7,7 @@ import { SortDirection } from "@/app/types/DownloadsOptions"
 export const MEDIA_SORT_OPTIONS = [
   { key: "downloaded_at", label: "Downloaded" },
   { key: "last_accessed", label: "Last Watched" },
+  { key: "play_count", label: "Plays" },
   { key: "release_timestamp", label: "Released" },
   { key: "rating", label: "Rating" },
   { key: "duration", label: "Duration" },

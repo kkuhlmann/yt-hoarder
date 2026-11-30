@@ -15,7 +15,7 @@ one covering the area they're about to touch.
 | Read when touching | File | Covers |
 |---|---|---|
 | `app/orchestrator/`, `app/tasks/` | `.claude/rules/orchestrator.md` | Deferral rules, lane resizing, cron retargeting, fan-out throttling, the RESOLVING placeholder, lifecycle hooks, sprite generation, the transcript-only chain, clips cut from YouTube |
-| `app/repositories/`, `app/routers/`, `app/services/`, `models.py`, `migrations/` | `.claude/rules/backend-domains.md` | The access-repo factory, `/semantic/search` scoping, embeddings, password recovery, migrations, the seeded `app_settings` row, transcript-only media in queries |
+| `app/repositories/`, `app/routers/`, `app/services/`, `models.py`, `migrations/` | `.claude/rules/backend-domains.md` | The access-repo factory, `/semantic/search` scoping, embeddings, password recovery, migrations, the seeded `app_settings` row, transcript-only media in queries, play history |
 | `frontend/` | `.claude/rules/frontend.md` | Next 16 / Turbopack / Tailwind v4 toolchain, component and hook constraints, `useAudioAnalyser`, the media page and transcript panel, the YouTube embed, Vitest |
 | Dockerfiles, compose files, workflows, `Taskfile.yml`, `setup.sh`, `config.py` | `.claude/rules/deployment.md` | Taskfile container traps, multi-arch images and GHCR, config plumbing |
 | `backend/tests/` | `.claude/rules/testing.md` | The conftest fixture chain, and why each piece of it is load-bearing |
@@ -53,7 +53,8 @@ that keeps faster-whisper out of the main process.
 - `MediaAccess` carries a source type: DIRECT, PLAYLIST, SUBSCRIPTION
 - `MediaType` has a third value, `TRANSCRIPT`, for media indexed but never kept (see *Transcript-only media*); `LIBRARY_MEDIA_TYPES` is the other two
 - `Subscription` unique per `(url, string_match, media_type, user_id)` — `media_type`, not `audio_only`, since a transcript-only subscription is `audio_only` without being an audio one. Editing `audio_only` moves `media_type` with it; a TRANSCRIPT subscription's mode is fixed
-- `User` also holds the recovery columns: `password_reset_requested_at`, `must_change_password`, `password_changed_at`, `recovery_code_hash`, `recovery_code_expires_at`
+- `User` also holds the recovery columns: `password_reset_requested_at`, `must_change_password`, `password_changed_at`, `recovery_code_hash`, `recovery_code_expires_at`; and the play-history switch, `keep_play_history` and `play_history_cleared_at`
+- `PlaySession` is one row per play (a rewatch is a new row), unique on the client-made `session_uuid`. Its media FK is `SET NULL` with a title/channel/type/duration snapshot, so history outlives a hard delete; `imported` rows, seeded from `playback_state`, carry a date but no listening time. `PlaybackState` stays the resume position — see `.claude/rules/backend-domains.md`
 
 **Repositories** (`repositories/`) — `task_records/` is a package: `crud.py` (async), `retry.py`
 (downstream marking + retry/dispatch), `sync_ops.py` (sync, for job bodies), `bulk.py`; its
@@ -63,7 +64,7 @@ identical access repos — **`media_access.py` is hand-written and deliberately 
 
 **Routers** (`routers/`) — one per domain, named for the prefix they mount. Two things you wouldn't
 guess: `/media-details` also owns **tags and ratings** (they have no router of their own), and its
-keyword `search` supports `&&` / `||` operators (parsed in `_build_search_condition`,
+keyword `search` supports `&&` / `||` operators (parsed in `build_search_condition`,
 `repositories/media_details.py` — `&&` binds tighter than `||`, and single `&` / `|` are literal).
 `/health` is inline in `main.py`, as is the SPA catch-all, which **404s any unmatched path under
 `/api/` or `.well-known/`** instead of falling through to `index.html`. Without that guard an unknown
@@ -73,7 +74,9 @@ everything else still falls back to the shell so client-side routes keep booting
 (`{API_PREFIX}/mcp`, `mcp_server/http.py`) is registered there too, as two exact routes ahead of the
 catch-all. Personal access tokens, for MCP and for the browser extension, are managed under
 `/auth/tokens`; `/extension/me` is how the extension checks its token and `/extension/tasks` is the
-task list its popup polls.
+task list its popup polls. `/history` records play sessions and serves the listening stats and the
+History browser; **every route there is scoped to the caller and ignores `admin_view`**, because play
+history is personal.
 
 ### Frontend (`frontend/app/`)
 

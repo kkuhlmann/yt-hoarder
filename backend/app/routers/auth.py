@@ -46,6 +46,7 @@ class UserResponse(BaseModel):
     must_change_password: bool = False
     geo_background_preset: str | None = None
     has_geo_background: bool = False
+    keep_play_history: bool = True
     # Instance-wide rather than per-user, but carried here because every client
     # already fetches /me on boot and uses it to decide what to show.
     mcp_enabled: bool = False
@@ -60,6 +61,7 @@ def _user_response(user: User) -> UserResponse:
         must_change_password=user.must_change_password,
         geo_background_preset=user.geo_background_preset,
         has_geo_background=bool(user.geo_background_filename),
+        keep_play_history=user.keep_play_history,
         mcp_enabled=settings.mcp.enabled,
     )
 
@@ -535,6 +537,23 @@ async def set_geo_background_preset(
     user = _found_user(await user_repo.update_user(user_id, geo_background_preset=body.preset))
 
     return {'preset': user.geo_background_preset}
+
+
+class PlayHistoryPreference(BaseModel):
+    enabled: bool
+
+
+@router.put('/me/play-history', response_model=UserResponse)
+async def set_play_history_preference(
+    body: PlayHistoryPreference,
+    user_id: int = Depends(get_required_user_id),
+):
+    """Pause or resume recording of your play history.
+
+    Pausing keeps what is already recorded; `DELETE /history` clears it.
+    """
+    user = _found_user(await user_repo.update_user(user_id, keep_play_history=body.enabled))
+    return _user_response(user)
 
 
 @router.post('/me/geo-background')

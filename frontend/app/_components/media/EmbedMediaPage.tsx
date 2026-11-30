@@ -170,7 +170,7 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
             url={sourceUrlAt(doc.media.url, currentTime)}
             urlLabel={`Open source at ${formatTime(currentTime)}`}
             releaseTimestamp={doc.media.release_timestamp}
-            accessCount={doc.media.access_count > 0 ? doc.media.access_count : undefined}
+            playCount={doc.media.play_count > 0 ? doc.media.play_count : undefined}
             // As in the library, deleted media shows no rating.
             rating={doc.media.status === "COMPLETE" ? doc.media.rating : undefined}
             onRate={rate}

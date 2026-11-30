@@ -22,6 +22,7 @@ import {
 import { ConfirmDialog } from "@/app/_components/ConfirmDialog"
 import { positionColumn } from "@/app/_components/media/columns"
 import { ViewToggle } from "@/app/_components/ViewToggle"
+import { ColumnsPopover } from "@/app/_components/ColumnsPopover"
 import { PlaybackControls } from "@/app/_components/PlaybackControls"
 import { useViewMode } from "@/app/_hooks/useViewMode"
 import { useResumePlayback } from "@/app/_hooks/useResumePlayback"
@@ -331,6 +332,7 @@ export function PlaylistDetailView({
             resume={{ checked: resumeEnabled, onChange: toggleResume }}
           />
           <ViewToggle mode={viewMode} onChange={setViewMode} />
+          {viewMode === "table" && <ColumnsPopover />}
         </div>
         {!offlineMode && (
           <Button

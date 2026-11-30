@@ -6,6 +6,7 @@ import { apiUrl } from "@/app/lib/api"
 import { mediaApi } from "@/app/lib/mediaApi"
 import { TRANSCRIPTS_SCOPE, scopeParams } from "@/app/lib/mediaScope"
 import { useFetchEffect } from "@/app/_hooks/useFetchEffect"
+import { localTimeZone } from "@/app/lib/timezone"
 import { useAdmin } from "@/app/context/AdminContext"
 import type { GroupDim, GroupLeafFilter, MediaGroup } from "@/app/types/DownloadsOptions"
 
@@ -16,6 +17,7 @@ export const GROUP_DIM_LABELS: Record<GroupDim, string> = {
   tag: "Tags",
   downloaded: "Download date",
   released: "Upload date",
+  watched: "Watched date",
 }
 
 /**
@@ -40,13 +42,31 @@ type Args = {
   search: string
   tagIds: number[]
   minRating: number | null
+  neverPlayed?: boolean
 }
 
 function isDateDim(dim: GroupDim | null): boolean {
-  return dim === "downloaded" || dim === "released"
+  return dim === "downloaded" || dim === "released" || dim === "watched"
 }
 
-export function useDownloadGrouping({ enabled, status, search, tagIds, minRating }: Args) {
+/**
+ * Folder levels below the root: year, month, and for watched also day, since "what did
+ * I watch on the 3rd" is the question that dimension exists for.
+ */
+const DATE_LEVELS = ["year", "month", "day"] as const
+
+function dateDepth(dim: GroupDim): number {
+  return dim === "watched" ? 3 : 2
+}
+
+export function useDownloadGrouping({
+  enabled,
+  status,
+  search,
+  tagIds,
+  minRating,
+  neverPlayed = false,
+}: Args) {
   const { adminParam } = useAdmin()
 
   const [groupDim, setGroupDimState] = useState<GroupDim | null>(null)
@@ -59,7 +79,7 @@ export function useDownloadGrouping({ enabled, status, search, tagIds, minRating
   const isGrouping = groupDim !== null
   const atLeaf = useMemo(() => {
     if (!groupDim) return false
-    return isDateDim(groupDim) ? groupPath.length >= 2 : groupPath.length >= 1
+    return isDateDim(groupDim) ? groupPath.length >= dateDepth(groupDim) : groupPath.length >= 1
   }, [groupDim, groupPath])
   const showFolders = isGrouping && !atLeaf
 
@@ -107,10 +127,11 @@ export function useDownloadGrouping({ enabled, status, search, tagIds, minRating
       if (key === "untagged") return { tagIds: [], filter: { untagged: true } }
       return { tagIds: [Number(key)], filter: {} }
     }
-    // date dims: groupPath[0] = year, groupPath[1] = "YYYY-MM"
+    // date dims: groupPath[0] = year, groupPath[1] = "YYYY-MM", groupPath[2] = "YYYY-MM-DD"
     const year = Number(groupPath[0].key)
     const month = groupPath[1] ? Number(groupPath[1].key.split("-")[1]) : undefined
-    return { filter: { dateField: groupDim, year, month } }
+    const day = groupPath[2] ? Number(groupPath[2].key.split("-")[2]) : undefined
+    return { filter: { dateField: groupDim, year, month, day } }
   }, [groupDim, groupPath])
 
   // Stable id so consumers can react to scope changes.
@@ -151,9 +172,11 @@ export function useDownloadGrouping({ enabled, status, search, tagIds, minRating
       if (effectiveSearch) params.search = effectiveSearch
       if (tagIds.length > 0) params.tag_ids = tagIds.join(",")
       if (minRating != null) params.min_rating = minRating
+      if (neverPlayed) params.never_played = true
       if (isDateDim(groupDim)) {
-        params.level = groupPath.length === 0 ? "year" : "month"
-        if (params.level === "month") params.parent = groupPath[0].key
+        params.level = DATE_LEVELS[groupPath.length]
+        if (groupPath.length > 0) params.parent = groupPath[groupPath.length - 1].key
+        if (groupDim === "watched") params.tz = localTimeZone()
       }
 
       return axios
@@ -178,6 +201,7 @@ export function useDownloadGrouping({ enabled, status, search, tagIds, minRating
       effectiveSearch,
       tagIds,
       minRating,
+      neverPlayed,
       folderPage,
       adminParam,
     ]

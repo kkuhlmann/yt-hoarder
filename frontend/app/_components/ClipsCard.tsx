@@ -263,6 +263,7 @@ export function ClipsCard() {
                 id={selectedClip.media_details_id!}
                 startTime={selectedClip.start_time}
                 isClip={false}
+                history={{ source: "clip_source" }}
               />
             ) : (
               <VideoPlayer

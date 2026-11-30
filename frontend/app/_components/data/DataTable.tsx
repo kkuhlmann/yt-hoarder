@@ -41,6 +41,26 @@ export const BREAKPOINT_CLASS: Record<Breakpoint, string> = {
 }
 
 /**
+ * The media query behind each BREAKPOINT_CLASS, for code that has to know
+ * whether a column is currently on screen. Tailwind v4's default breakpoints;
+ * globals.css doesn't override them, and these must move with it if it ever does.
+ */
+export const BREAKPOINT_QUERY: Record<Breakpoint, string | null> = {
+  always: null,
+  sm: "(min-width: 40rem)",
+  md: "(min-width: 48rem)",
+  lg: "(min-width: 64rem)",
+  xl: "(min-width: 80rem)",
+}
+
+/**
+ * Per-column overrides of `breakpoint` on the desktop table, by column key:
+ * `true` shows the column at every width, `false` drops it, and an absent key
+ * leaves the breakpoint in charge. The mobile cards ignore it.
+ */
+export type ColumnVisibility = Readonly<Record<string, boolean>>
+
+/**
  * Where a column appears in the mobile card, which is composed from these same
  * `render` functions rather than a second hand-written markup tree.
  *
@@ -79,6 +99,8 @@ export type Column<T> = {
    * truncation rather than the duration being what gets cut off.
    */
   mobileOrder?: number
+  /** Offered in the Columns popover. Columns without it are always shown. */
+  hideable?: boolean
 }
 
 export type DataTableSelection<T> = {
@@ -284,6 +306,7 @@ export type DataTableProps<T> = {
    * to give up (framer and dnd-kit would both be writing `transform`).
    */
   dragAndDrop?: DataTableDragAndDrop<T>
+  columnVisibility?: ColumnVisibility
 }
 
 const cellPadding = "py-1 px-2 md:py-1.5 md:px-3"
@@ -329,6 +352,7 @@ export function DataTable<T>({
   mobileRow,
   selection,
   dragAndDrop,
+  columnVisibility,
 }: DataTableProps<T>) {
   // Spinner only after 500ms, so a fast refetch doesn't flash one.
   const delayedLoading = useDelayedFlag(loading)
@@ -386,7 +410,11 @@ export function DataTable<T>({
     selection.onSelectionChange(next)
   }
 
-  const columnCount = columns.length + (selection ? 1 : 0)
+  const desktopColumns = columns.filter((c) => columnVisibility?.[c.key] !== false)
+  const visibilityClass = (c: Column<T>) =>
+    columnVisibility?.[c.key] ? "" : BREAKPOINT_CLASS[c.breakpoint ?? "always"]
+
+  const columnCount = desktopColumns.length + (selection ? 1 : 0)
 
   const byRole = (role: MobileRole) =>
     columns
@@ -583,7 +611,7 @@ export function DataTable<T>({
         <table className="w-full text-left">
           <thead>
             <tr className="border-b border-border bg-bg-surface">
-              {columns.map((column) => (
+              {desktopColumns.map((column) => (
                 <th
                   key={column.key}
                   className={cn(
@@ -591,7 +619,7 @@ export function DataTable<T>({
                     column.sortable &&
                       onSort &&
                       "cursor-pointer hover:text-matrix transition-colors",
-                    BREAKPOINT_CLASS[column.breakpoint ?? "always"],
+                    visibilityClass(column),
                     column.thClassName,
                   )}
                   onClick={() => column.sortable && onSort?.(column.key)}
@@ -631,12 +659,12 @@ export function DataTable<T>({
               rows.map((row, index) => {
                 const cells = (
                   <>
-                    {columns.map((column) => (
+                    {desktopColumns.map((column) => (
                       <td
                         key={column.key}
                         className={cn(
                           cellPadding,
-                          BREAKPOINT_CLASS[column.breakpoint ?? "always"],
+                          visibilityClass(column),
                           column.tdClassName,
                         )}
                         // The cells that must not start playback are exactly

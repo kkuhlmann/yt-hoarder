@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, type RefObject } from "react"
+import { isDesktop } from "@/app/lib/device"
 
 /**
  * Stable handle for reading real-time frequency data off the audio element.
@@ -36,25 +37,6 @@ interface AudioGraph {
   freq: Uint8Array<ArrayBuffer>
 }
 
-// Desktop-only gate. `createMediaElementSource` reroutes the element's native
-// output into the AudioContext; on iOS that lets the browser silence lock-
-// screen / background audio (it suspends the context on lock and the element
-// can never be un-routed back to native output). More generally, routing audio
-// through Web Audio on mobile risks the same background-playback issues, and
-// the visualizer is intentionally a desktop-only feature. So on any iOS or
-// touch (coarse-pointer) device we never build a graph at all — the real
-// <audio> element stays a plain, untouched tag and background audio is safe.
-function isDesktop(): boolean {
-  if (typeof navigator === "undefined") return false
-  const ua = navigator.userAgent
-  const iOS =
-    /iP(hone|od|ad)/.test(ua) ||
-    // iPadOS 13+ reports as desktop Safari on "MacIntel"; touch points reveal it.
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-  if (iOS) return false
-  return !window.matchMedia?.("(pointer: coarse)")?.matches
-}
-
 // `createMediaElementSource` may be called only ONCE per media element — a
 // second call (e.g. React StrictMode's double-invoked effects on the same
 // <audio> node) throws InvalidStateError. Cache the graph per element so
@@ -75,6 +57,14 @@ function getOrCreateGraph(el: HTMLMediaElement): AudioGraph | null {
 
   // Never route the real element through Web Audio on iOS / touch devices —
   // it would risk silencing lock-screen / background audio there.
+  // Desktop-only gate. `createMediaElementSource` reroutes the element's native
+  // output into the AudioContext; on iOS that lets the browser silence lock-
+  // screen / background audio (it suspends the context on lock and the element
+  // can never be un-routed back to native output). More generally, routing audio
+  // through Web Audio on mobile risks the same background-playback issues, and
+  // the visualizer is intentionally a desktop-only feature. So on any iOS or
+  // touch (coarse-pointer) device we never build a graph at all — the real
+  // <audio> element stays a plain, untouched tag and background audio is safe.
   if (!isDesktop()) return null
 
   // Reap graphs whose media element is detached from the document.

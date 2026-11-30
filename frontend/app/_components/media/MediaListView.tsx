@@ -17,6 +17,7 @@ import { MediaActionDialogs, useMediaDialogs } from "./MediaActionDialogs"
 import { buildMediaActions } from "./actions"
 import { buildDownloadColumns, rowProgressStyle, sortMeta } from "./columns"
 import { useMediaActions } from "@/app/_hooks/useMediaActions"
+import { useColumnVisibility } from "@/app/_hooks/useColumnVisibility"
 import type { ViewMode } from "@/app/_hooks/useViewMode"
 import { useAuth } from "@/app/context/AuthContext"
 import { useMediaPlayer } from "@/app/context/MediaPlayerContext"
@@ -105,6 +106,7 @@ export function MediaListView<T extends Download>({
   const { offlineMode } = useOffline()
   const dialogs = useMediaDialogs()
   const actions = useMediaActions({ patchRow, onRefresh, onTagsChange })
+  const [columnVisibility] = useColumnVisibility()
 
   /**
    * `rows` is a snapshot from whenever the list was fetched, so a track's bar
@@ -213,6 +215,7 @@ export function MediaListView<T extends Download>({
           renderActions={(row) => <ActionList actions={cardActions} row={row} />}
           selection={selection}
           dragAndDrop={dragAndDrop}
+          columnVisibility={columnVisibility}
         />
       )}
 

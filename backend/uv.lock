@@ -1649,6 +1649,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "sqlmodel" },
     { name = "tokenizers" },
+    { name = "tzdata" },
     { name = "uvicorn" },
     { name = "yt-dlp", extra = ["curl-cffi", "default"] },
 ]
@@ -1684,6 +1685,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "sqlmodel", specifier = ">=0.0.39" },
     { name = "tokenizers", specifier = ">=0.23.1" },
+    { name = "tzdata", specifier = ">=2026.3" },
     { name = "uvicorn", specifier = ">=0.52.3" },
     { name = "yt-dlp", extras = ["default", "curl-cffi"], specifier = ">=2026.11.23" },
 ]

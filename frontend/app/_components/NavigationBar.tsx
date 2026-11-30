@@ -31,9 +31,12 @@ import { AccessTokensDialog } from "@/app/_components/auth/AccessTokensDialog"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
+import { usePlayHistoryPreference } from "@/app/_hooks/usePlayHistoryPreference"
 import { useDocumentTheme } from "@/app/_hooks/useDocumentTheme"
 import { formatBytes } from "@/app/utils"
 
@@ -76,6 +79,7 @@ function NavItem({ label, icon, isActive, onClick }: NavItemProps) {
 export function NavigationBar() {
   const { view, setView } = useView()
   const { user, logout } = useAuth()
+  const { keepPlayHistory, setKeepPlayHistory } = usePlayHistoryPreference()
   const { adminMode, setAdminMode } = useAdmin()
   const { offlineMode } = useOffline()
   const offlineSupported = useOfflineSupported()
@@ -293,6 +297,13 @@ export function NavigationBar() {
                       )}
                       {!offlineMode && (
                         <>
+                          <DropdownMenuCheckboxItem
+                            checked={keepPlayHistory}
+                            onCheckedChange={(checked) => void setKeepPlayHistory(checked === true)}
+                          >
+                            Keep play history stats
+                          </DropdownMenuCheckboxItem>
+                          <DropdownMenuSeparator />
                           <DropdownMenuItem onClick={() => setChangePasswordOpen(true)}>
                             Change Password
                           </DropdownMenuItem>
@@ -317,6 +328,8 @@ export function NavigationBar() {
                     onOpenChangePassword={() => setChangePasswordOpen(true)}
                     onOpenAccessTokens={() => setAccessTokensOpen(true)}
                     onSignOut={logout}
+                    keepPlayHistory={keepPlayHistory}
+                    setKeepPlayHistory={setKeepPlayHistory}
                   />
                 </span>
               </>

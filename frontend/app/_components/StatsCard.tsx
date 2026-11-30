@@ -14,9 +14,20 @@ import { ActivityHeatmapSection } from "./stats/ActivityHeatmapSection"
 import { TranscriptionSection } from "./stats/TranscriptionSection"
 import { ClipsSection } from "./stats/ClipsSection"
 import { EngagementSection } from "./stats/EngagementSection"
+import { usePlayHistoryStats } from "./stats/usePlayHistoryStats"
+import { ListeningSummarySection } from "./stats/ListeningSummarySection"
+import { ListeningOverTimeSection } from "./stats/ListeningOverTimeSection"
+import { HistorySection } from "./stats/HistorySection"
+import { ListeningRhythmSection } from "./stats/ListeningRhythmSection"
+import { TopListeningSection } from "./stats/TopListeningSection"
+import { OnThisDaySection } from "./stats/OnThisDaySection"
 
 const NAV_SECTIONS: NavSection[] = [
   { id: "overview", label: "Overview" },
+  { id: "listening", label: "Listening" },
+  { id: "history", label: "History" },
+  { id: "rhythm", label: "Rhythm" },
+  { id: "top-listening", label: "Most Played" },
   { id: "storage", label: "Storage" },
   { id: "downloads", label: "Downloads" },
   { id: "activity", label: "Activity" },
@@ -25,7 +36,7 @@ const NAV_SECTIONS: NavSection[] = [
   { id: "engagement", label: "Engagement" },
 ]
 
-export function StatsCard() {
+export function StatsCard({ onPlayMedia }: { onPlayMedia: (mediaId: number) => void }) {
   const {
     overview,
     storage,
@@ -45,6 +56,7 @@ export function StatsCard() {
     filter,
     setFilter,
   } = useStats()
+  const listening = usePlayHistoryStats(filter, granularity)
   const { colors, tooltipStyle } = useChartTheme()
   const isMobile = useIsMobile()
 
@@ -84,6 +96,24 @@ export function StatsCard() {
           </div>
         </div>
         <LibraryOverviewSection overview={overview} />
+        <ListeningSummarySection summary={listening.summary} />
+        <ListeningOverTimeSection
+          overTime={listening.overTime}
+          granularity={granularity}
+          colors={colors}
+          tooltipStyle={tooltipStyle}
+          isMobile={isMobile}
+        />
+        <HistorySection
+          calendar={listening.calendar}
+          filter={filter}
+          isMobile={isMobile}
+          onPlay={onPlayMedia}
+          onCleared={listening.refetch}
+        />
+        <OnThisDaySection onThisDay={listening.onThisDay} onPlay={onPlayMedia} />
+        <ListeningRhythmSection rhythm={listening.rhythm} summary={listening.summary} />
+        <TopListeningSection top={listening.top} colors={colors} onPlay={onPlayMedia} />
         <StorageSection storage={storage} colors={colors} tooltipStyle={tooltipStyle} isMobile={isMobile} />
         <DownloadsOverTimeSection
           downloads={downloads}

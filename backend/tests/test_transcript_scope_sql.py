@@ -61,6 +61,22 @@ def test_param_names_never_collide_with_the_hand_bound_ones():
     assert set(params).isdisjoint(RESERVED_PARAM_NAMES)
 
 
+def test_play_filter_param_names_never_collide_with_the_hand_bound_ones():
+    _sql, params = build_media_scope_subquery(
+        user_id=3,
+        rating_user_id=3,
+        date_field='watched',
+        date_year=2026,
+        date_month=3,
+        date_day=8,
+        tz='America/New_York',
+        never_played=True,
+    )
+    assert set(params).isdisjoint(RESERVED_PARAM_NAMES)
+    # The zone is resolved to UTC bounds in Python, never sent to the database here.
+    assert 'America/New_York' not in params.values()
+
+
 def test_expanding_bindparam_is_rendered():
     sql, params = build_media_scope_subquery(rating_user_id=1, tag_ids=[7, 8])
 

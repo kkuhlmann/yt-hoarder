@@ -105,4 +105,24 @@ describe("FiltersPopover", () => {
     expect(screen.getByText("No tags yet")).toBeTruthy()
     expect(screen.queryByPlaceholderText("Search tags...")).toBeNull()
   })
+
+  it("filters to never-played media, counts it, and clears it with the rest", () => {
+    const onNeverPlayedChange = vi.fn()
+    renderFilters({ neverPlayed: true, onNeverPlayedChange })
+    expect(trigger().textContent).toBe("Filters1")
+
+    fireEvent.click(trigger())
+    fireEvent.click(screen.getByRole("switch", { name: "Only media you've never played" }))
+    expect(onNeverPlayedChange).toHaveBeenCalledWith(false)
+
+    onNeverPlayedChange.mockClear()
+    fireEvent.click(screen.getByText("Clear all"))
+    expect(onNeverPlayedChange).toHaveBeenCalledWith(false)
+  })
+
+  it("leaves the never-played row out where nothing would act on it", () => {
+    renderFilters()
+    fireEvent.click(trigger())
+    expect(screen.queryByText("Never played")).toBeNull()
+  })
 })

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, Dispatch, SetStateAction } from "react"
 import { useFetchEffect } from "@/app/_hooks/useFetchEffect"
+import type { PlayContext } from "@/app/lib/playHistory"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { BookOpenIcon, MagnifyingGlassIcon, ChevronDownIcon } from "@heroicons/react/20/solid"
@@ -9,6 +10,7 @@ import { ArrowDownTrayIcon } from "@heroicons/react/24/outline"
 import { MediaListView } from "@/app/_components/media/MediaListView"
 import { GroupBySelector } from "@/app/_components/GroupBySelector"
 import { ViewToggle } from "@/app/_components/ViewToggle"
+import { ColumnsPopover } from "@/app/_components/ColumnsPopover"
 import { useViewMode } from "@/app/_hooks/useViewMode"
 import { GroupFolderGrid } from "@/app/_components/GroupFolderGrid"
 import { GroupBreadcrumb } from "@/app/_components/GroupBreadcrumb"
@@ -60,11 +62,13 @@ const NO_SELECTION: Set<number> = new Set()
 // when the tag doesn't match, so they must not be fresh literals.
 type VideoMetadata = {
   release_timestamp?: string
-  access_count?: number
+  play_count?: number
   rating?: number | null
 }
 const NO_METADATA: VideoMetadata = {}
 const NO_SEMANTIC_ROWS: any[] = []
+
+const LIBRARY_PLAY: PlayContext = { source: "library" }
 
 const QUEUE_POOL_LIMIT = 1000
 
@@ -91,6 +95,7 @@ type DownloadsCardProps = {
     sortDirection?: SortDirection,
     tagIds?: number[] | null,
     minRating?: number | null,
+    neverPlayed?: boolean,
     groupFilter?: GroupLeafFilter | null,
     pageSize?: number
   ) => Promise<any>
@@ -101,6 +106,7 @@ type DownloadsCardProps = {
     filters: {
       tagIds: number[]
       minRating: number | null
+      neverPlayed: boolean
       groupFilter: GroupLeafFilter | null
     }
   ) => Promise<any>
@@ -170,6 +176,7 @@ export function DownloadsCard({
 
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([])
   const [minRating, setMinRating] = useState<number | null>(null)
+  const [neverPlayed, setNeverPlayed] = useState(false)
   const [allTags, setAllTags] = useState<TagInfo[]>([])
 
   // Multi-select state. Tagged with the filter/page combination it was made
@@ -266,6 +273,7 @@ export function DownloadsCard({
     search,
     tagIds: selectedTagIds,
     minRating,
+    neverPlayed,
   })
 
   // Drilling into or out of a group folder is a different list, so the page
@@ -292,6 +300,7 @@ export function DownloadsCard({
     grouping.scopeKey,
     effectiveTagIds,
     minRating,
+    neverPlayed,
   ])
   const semanticTableRows =
     semanticState.key === semanticKey ? semanticState.rows : NO_SEMANTIC_ROWS
@@ -351,7 +360,7 @@ export function DownloadsCard({
             key: metadataKey,
             data: {
               release_timestamp: data.release_timestamp,
-              access_count: data.access_count,
+              play_count: data.play_count,
               rating: data.rating ?? null,
             },
           })
@@ -459,6 +468,7 @@ export function DownloadsCard({
       sortDirection,
       leaf ? effectiveTagIds : selectedTagIds,
       minRating,
+      neverPlayed,
       leaf?.filter ?? null
     )
       .then(({ pageCount: newPageCount, tableRows }) => {
@@ -487,6 +497,7 @@ export function DownloadsCard({
     effectiveTagIds,
     selectedTagIds,
     minRating,
+    neverPlayed,
     setPageNumber,
   ])
 
@@ -543,6 +554,7 @@ export function DownloadsCard({
       sortDirection,
       selectedTagIds,
       minRating,
+      neverPlayed,
       grouping.leafKey,
     ]) +
     "|" +
@@ -557,10 +569,19 @@ export function DownloadsCard({
       .map((t) => t.name)
     if (tagNames.length > 0) parts.push(tagNames.join(" + "))
     if (minRating != null) parts.push(`${minRating}★+`)
+    if (neverPlayed) parts.push("never played")
     const leafLabels = grouping.breadcrumb.segments.map((seg) => seg.label)
     if (grouping.atLeaf && leafLabels.length > 0) parts.push(leafLabels.join(" / "))
     return parts.length > 0 ? `Library · ${parts.join(" · ")}` : "Library"
-  }, [search, allTags, selectedTagIds, minRating, grouping.atLeaf, grouping.breadcrumb])
+  }, [
+    search,
+    allTags,
+    selectedTagIds,
+    minRating,
+    neverPlayed,
+    grouping.atLeaf,
+    grouping.breadcrumb,
+  ])
 
   const loadQueuePool = useCallback(async (force: boolean): Promise<QueueRow[]> => {
     if (!force && queuePool.current?.key === queuePoolKey) return queuePool.current.rows
@@ -576,6 +597,7 @@ export function DownloadsCard({
         sortDirection,
         grouping.leaf?.tagIds ?? selectedTagIds,
         minRating,
+        neverPlayed,
         grouping.leaf?.filter ?? null,
         QUEUE_POOL_LIMIT
       )
@@ -606,6 +628,7 @@ export function DownloadsCard({
     grouping.leaf,
     selectedTagIds,
     minRating,
+    neverPlayed,
   ])
 
   const anchored =
@@ -914,6 +937,7 @@ export function DownloadsCard({
     sortDirection,
     selectedTagIds,
     minRating,
+    neverPlayed,
   ])
   const selectedIds = selection.key === selectionKey ? selection.ids : NO_SELECTION
   const setSelectedIds = useCallback(
@@ -942,6 +966,7 @@ export function DownloadsCard({
       fetchTranscriptSegments(search, semanticSearch, semanticWeight, {
         tagIds: effectiveTagIds,
         minRating,
+        neverPlayed,
         groupFilter: grouping.scope?.filter ?? null,
       }).then((rows: any[]) =>
         setSemanticState({
@@ -959,6 +984,7 @@ export function DownloadsCard({
       semanticWeight,
       effectiveTagIds,
       minRating,
+      neverPlayed,
       grouping.scope,
       fetchTranscriptSegments,
     ],
@@ -1060,6 +1086,7 @@ export function DownloadsCard({
                 exactStart={rowSelect.exact_start}
                 onTimeUpdate={setVideoCurrentTime}
                 videoRefCallback={handleVideoRef}
+                history={LIBRARY_PLAY}
               />
               {rowSelect.resumed && (
                 <p className="text-xs font-mono text-text-muted text-center">
@@ -1080,7 +1107,7 @@ export function DownloadsCard({
                 channel={rowSelect.channel}
                 url={rowSelect.url}
                 releaseTimestamp={videoMetadata.release_timestamp}
-                accessCount={videoMetadata.access_count}
+                playCount={videoMetadata.play_count}
                 rating={videoMetadata.rating}
                 onRate={(r) => handleVideoRate(rowSelect.media_details_id, r)}
               />
@@ -1123,6 +1150,12 @@ export function DownloadsCard({
                       }}
                     />
                   )}
+                  {status !== "COMPLETE" && !transcriptsScope && !semanticSearch && (
+                    <>
+                      <Separator orientation="vertical" className="h-4 hidden sm:block" />
+                      <ColumnsPopover />
+                    </>
+                  )}
                   {(status === "COMPLETE" || transcriptsScope) && (
                     <FiltersPopover
                       allTags={allTags}
@@ -1130,12 +1163,15 @@ export function DownloadsCard({
                       onTagsChange={(ids) => { setSelectedTagIds(ids); setPageNumber(1) }}
                       minRating={minRating}
                       onRatingChange={(r) => { setMinRating(r); setPageNumber(1) }}
+                      neverPlayed={neverPlayed}
+                      onNeverPlayedChange={(v) => { setNeverPlayed(v); setPageNumber(1) }}
                     />
                   )}
                   {transcriptsScope && (
                     <>
                       <Separator orientation="vertical" className="h-4" />
                       <ViewToggle mode={transcriptsViewMode} onChange={setTranscriptsViewMode} />
+                      {transcriptsViewMode === "table" && !semanticSearch && <ColumnsPopover />}
                       <GroupBySelector
                         value={grouping.groupDim}
                         onChange={grouping.setGroupDim}
@@ -1154,6 +1190,7 @@ export function DownloadsCard({
                       <div className="flex items-center gap-1.5 sm:gap-3">
                         <Separator orientation="vertical" className="h-4" />
                         <ViewToggle mode={effectiveViewMode} onChange={setViewMode} />
+                        {effectiveViewMode === "table" && !semanticSearch && <ColumnsPopover />}
                         {effectiveViewMode === "grid" && (
                           <GroupBySelector
                             value={grouping.groupDim}

@@ -33,7 +33,7 @@ import {
 import { GroupLeafFilter, DownloadOptionsType } from "@/app/types/DownloadsOptions"
 import type { TaskRecord } from "@/app/types/TasksOptions"
 import "@daypicker/react/style.css"
-import { useMediaPlayer } from "./context/MediaPlayerContext"
+import { playSourceOf, useMediaPlayer } from "./context/MediaPlayerContext"
 import { useAdmin } from "./context/AdminContext"
 import { AudioPlayer } from "@/app/_components/MediaPlayer"
 import { AudioVisualizer, type VisualizerStyle } from "@/app/_components/AudioVisualizer"
@@ -103,6 +103,15 @@ export default function HomePage() {
   const [subscriptionSearch, setSubscriptionSearch] = useState("")
   const [mediaStatus, setMediaStatus] = useState("COMPLETE")
   const { view, setView } = useView()
+  // Plays from the Stats page reuse the deep-link path, which already knows how to open
+  // audio, video and transcript-only items alike.
+  const playFromStats = useCallback(
+    (mediaId: number) => {
+      setDeepLink({ mediaId, seconds: 0 })
+      setView("downloads")
+    },
+    [setView]
+  )
   const { adminMode, adminParam } = useAdmin()
   const { offlineMode } = useOffline()
 
@@ -211,6 +220,7 @@ export default function HomePage() {
       filters: {
         tagIds: number[]
         minRating: number | null
+        neverPlayed: boolean
         groupFilter: GroupLeafFilter | null
       },
     ) => {
@@ -235,6 +245,9 @@ export default function HomePage() {
           if (filters.minRating != null) {
             params.min_rating = filters.minRating
           }
+          if (filters.neverPlayed) {
+            params.never_played = true
+          }
           axios
             .get(apiUrl(mediaApi.semanticSearch), { params })
             .then((response) => {
@@ -258,6 +271,7 @@ export default function HomePage() {
       sortDirection?: string | null,
       tagIds?: number[] | null,
       minRating?: number | null,
+      neverPlayed?: boolean,
       groupFilter?: GroupLeafFilter | null,
       pageSize?: number,
     ) => {
@@ -272,6 +286,7 @@ export default function HomePage() {
           sortDirection,
           tagIds,
           minRating,
+          neverPlayed,
           pageSize,
         })
       }
@@ -292,6 +307,9 @@ export default function HomePage() {
       }
       if (minRating != null) {
         params.min_rating = minRating
+      }
+      if (neverPlayed) {
+        params.never_played = true
       }
       Object.assign(params, groupFilterParams(groupFilter))
       return fetchPage(mediaApi.list, params).catch((error) => {
@@ -486,7 +504,7 @@ export default function HomePage() {
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.2 }}
                 >
-                  <StatsCard />
+                  <StatsCard onPlayMedia={playFromStats} />
                 </motion.div>
               ) : view === "settings" && offlineMode ? (
                 <OfflineUnavailable key="settings-offline" label="Settings" />
@@ -691,6 +709,7 @@ export default function HomePage() {
                     queue={mediaSessionQueue}
                     onElement={setAudioElement}
                     autoAdvance={autoAdvance?.mediaType === "AUDIO" ? autoAdvance : undefined}
+                    history={playSourceOf(audioPlayer.playlistId)}
                     onEnded={() => {
                       if (
                         audioPlayer.autoplayEnabled &&

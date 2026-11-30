@@ -16,6 +16,8 @@ export type TranscriptDocument = {
     /** The viewer's own. */
     rating: number | null
     access_count: number
+    /** Plays in the viewer's history. */
+    play_count: number
     /** Where the viewer left off, null if never played. */
     playback_position: number | null
     owner_id: number | null
@@ -157,14 +159,23 @@ export function sourceUrlAt(url: string, seconds: number): string {
   }
 }
 
-/** YouTube's `playerState` for playing. */
+/** YouTube's `playerState` values. */
+const YOUTUBE_ENDED = 0
 const YOUTUBE_PLAYING = 1
 
 /**
  * What a YouTube embed's message says about playback, or null for any other message.
  * Position and play state can arrive in separate messages, so either may be absent.
  */
-export function parsePlayerInfo(data: unknown): { currentTime?: number; playing?: boolean } | null {
+export type PlayerInfo = {
+  currentTime?: number
+  playing?: boolean
+  /** The video played to its end (player state 0). */
+  ended?: boolean
+  playbackRate?: number
+}
+
+export function parsePlayerInfo(data: unknown): PlayerInfo | null {
   let message: unknown = data
   if (typeof data === "string") {
     try {
@@ -175,10 +186,18 @@ export function parsePlayerInfo(data: unknown): { currentTime?: number; playing?
   }
   const info = (message as { info?: unknown } | null)?.info
   if (!info || typeof info !== "object") return null
-  const { currentTime, playerState } = info as { currentTime?: unknown; playerState?: unknown }
+  const { currentTime, playerState, playbackRate } = info as {
+    currentTime?: unknown
+    playerState?: unknown
+    playbackRate?: unknown
+  }
   return {
     ...(typeof currentTime === "number" && { currentTime }),
-    ...(typeof playerState === "number" && { playing: playerState === YOUTUBE_PLAYING }),
+    ...(typeof playerState === "number" && {
+      playing: playerState === YOUTUBE_PLAYING,
+      ended: playerState === YOUTUBE_ENDED,
+    }),
+    ...(typeof playbackRate === "number" && playbackRate > 0 && { playbackRate }),
   }
 }
 

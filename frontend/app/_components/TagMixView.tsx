@@ -16,6 +16,7 @@ import { CreatePlaylistDialog } from "@/app/_components/CreatePlaylistDialog"
 import { MediaListView } from "@/app/_components/media/MediaListView"
 import { positionColumn } from "@/app/_components/media/columns"
 import { ViewToggle } from "@/app/_components/ViewToggle"
+import { ColumnsPopover } from "@/app/_components/ColumnsPopover"
 import { PlaybackControls } from "@/app/_components/PlaybackControls"
 import { useViewMode } from "@/app/_hooks/useViewMode"
 import { useResumePlayback } from "@/app/_hooks/useResumePlayback"
@@ -333,6 +334,7 @@ export function TagMixView({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <ViewToggle mode={viewMode} onChange={setViewMode} />
+          {viewMode === "table" && <ColumnsPopover />}
           <Button
             variant="outline"
             size="sm"

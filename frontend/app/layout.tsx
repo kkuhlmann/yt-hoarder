@@ -10,6 +10,7 @@ import { AdminProvider } from "@/app/context/AdminContext"
 import { AuthGuard } from "@/app/_components/AuthGuard"
 import { ThumbnailFilters } from "@/app/_components/ThumbnailFilters"
 import { ServiceWorkerRegistrar } from "@/app/_components/ServiceWorkerRegistrar"
+import { PlayHistorySync } from "@/app/_components/PlayHistorySync"
 
 export const metadata: Metadata = {
   title: "YT-Hoarder",
@@ -87,6 +88,7 @@ export default function RootLayout({
         <OfflineProvider>
           <AuthProvider>
             <AuthGuard>
+              <PlayHistorySync />
               <AdminProvider>
               <MediaPlayerProvider>
                 <ViewProvider>

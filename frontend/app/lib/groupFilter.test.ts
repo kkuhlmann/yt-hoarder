@@ -39,3 +39,24 @@ describe("groupFilterParams", () => {
     expect(groupFilterParams({ dateField: "released", month: 3 })).toEqual({})
   })
 })
+
+describe("groupFilterParams for watched folders", () => {
+  it("adds the day and the viewer's time zone", () => {
+    const params = groupFilterParams({ dateField: "watched", year: 2026, month: 3, day: 8 })
+    expect(params).toMatchObject({
+      date_field: "watched",
+      date_year: 2026,
+      date_month: 3,
+      date_day: 8,
+    })
+    expect(typeof params.tz).toBe("string")
+  })
+
+  it("sends no zone or day for the other date folders", () => {
+    expect(groupFilterParams({ dateField: "released", year: 2024, month: 3, day: 8 })).toEqual({
+      date_field: "released",
+      date_year: 2024,
+      date_month: 3,
+    })
+  })
+})

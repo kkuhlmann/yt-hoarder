@@ -1,4 +1,5 @@
 import type { GroupLeafFilter } from "@/app/types/DownloadsOptions"
+import { localTimeZone } from "./timezone"
 
 /**
  * Map a group-folder filter onto the query params the media endpoints take.
@@ -19,6 +20,11 @@ export function groupFilterParams(
     params.date_year = filter.year
     // Absent when only a year is open — the backend reads that as the whole year.
     if (filter.month != null) params.date_month = filter.month
+    if (filter.dateField === "watched") {
+      if (filter.day != null) params.date_day = filter.day
+      // Watched folders are the viewer's own calendar days, not UTC ones.
+      params.tz = localTimeZone()
+    }
   }
   return params
 }

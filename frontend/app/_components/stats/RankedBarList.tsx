@@ -4,6 +4,8 @@ export interface RankedBarItem {
   label: string
   value: number
   sub?: string
+  /** Makes the label a button, e.g. to play the item. */
+  onClick?: () => void
 }
 
 interface RankedBarListProps {
@@ -22,7 +24,18 @@ export function RankedBarList({ items, color, formatValue }: RankedBarListProps)
       {items.map((item, i) => (
         <div key={i} className="min-w-0">
           <div className="flex items-baseline justify-between gap-2 mb-1">
-            <span className="text-xs font-mono text-text-secondary truncate">{item.label}</span>
+            {item.onClick ? (
+              <button
+                type="button"
+                onClick={item.onClick}
+                className="text-xs font-mono text-text-secondary truncate text-left hover:text-matrix hover:underline"
+                title={item.label}
+              >
+                {item.label}
+              </button>
+            ) : (
+              <span className="text-xs font-mono text-text-secondary truncate">{item.label}</span>
+            )}
             <span className="text-xs font-mono text-text-primary shrink-0 tabular-nums">
               {formatValue ? formatValue(item.value) : item.value}
             </span>
