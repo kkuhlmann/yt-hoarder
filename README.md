@@ -282,13 +282,13 @@ counts once you have listened for 10 seconds. Plays made in [offline mode](#offl
 the device and sent once you are back online.
 
 - **Stats** shows your listening over time (by day, week or month, audio and video apart), your
-  current and longest streak, the hours you usually listen at, your most played items, channels and
-  tags, and what you played on this day in earlier years. The **History** panel lists every play for
-  a day: pick one on the calendar or with the date picker, or search everything you have ever played
-  by title or channel. The calendar shows a year at a time (13 weeks on a phone); its ‹ › arrows step
-  back through earlier listening. While you search, it lights up only the days with matching plays,
-  and picking a day lists just that day's matches. History is personal: an admin's all-users view
-  does not show anyone else's.
+  current and longest streak, the hours you usually listen at, your most played items and channels,
+  the channels you spend the most time on, and what you played on this day in earlier years. The
+  **History** panel lists every play for a day: pick one on the calendar or with the date picker, or
+  search everything you have ever played by title or channel. The calendar shows a year at a time
+  (13 weeks on a phone); its ‹ › arrows step back through earlier listening. While you search, it
+  lights up only the days with matching plays, and picking a day lists just that day's matches.
+  History is personal: an admin's all-users view does not show anyone else's.
 - **Downloads** can sort by **Plays**, filter to **Never played** (under **Filters**), and group into
   **Watched date** folders, by year, month and day. Days follow your device's time zone.
 - **Keep play history stats** in your account menu (the menu under your username) turns recording

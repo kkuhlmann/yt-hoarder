@@ -7,7 +7,7 @@ from sqlalchemy import update
 
 from database import db
 from local_time import local_bounds_utc
-from models import MediaAccess, MediaDetails, MediaTag, MediaType, PlaySession, Tag, User
+from models import MediaAccess, MediaDetails, MediaType, PlaySession, User
 from repositories import play_history as history_repo
 from repositories import play_history_stats as stats
 from repositories.play_history import HistoryScope
@@ -126,9 +126,6 @@ async def test_an_imported_rows_plays_count_in_totals_but_once_per_day(test_data
     summary = await stats.summary(SCOPE)
     assert summary['totals']['all']['plays'] == 6
 
-    top = await stats.top(SCOPE)
-    assert [(r['media_details_id'], r['plays']) for r in top['rewatched']] == [(1, 6)]
-
     calendar = await stats.calendar(SCOPE)
     assert sorted(d['count'] for d in calendar['data']) == [1, 1]
 
@@ -172,13 +169,8 @@ async def test_streaks_from_history(test_database):
     assert summary['days_active'] >= 4
 
 
-async def test_top_rewatched_and_tags(test_database):
+async def test_top_channels_by_time(test_database):
     _setup(test_database)
-    with db.sync_session() as session:
-        tag = Tag(user_id=USER, name='favourites')
-        session.add(tag)
-        session.flush()
-        session.add(MediaTag(user_id=USER, media_details_id=2, tag_id=tag.id))
     now = _now()
     _play(now - timedelta(hours=5), media_id=1, listened=100, title='One')
     _play(now - timedelta(hours=4), media_id=2, listened=900, title='Two', channel='MusRest')
@@ -186,13 +178,10 @@ async def test_top_rewatched_and_tags(test_database):
     _play(now - timedelta(hours=2), media_id=1, listened=50, title='One')
 
     top = await stats.top(SCOPE)
-    assert [i['title'] for i in top['items']] == ['Two', 'One']
-    assert top['items'][1]['seconds'] == 150
-    assert top['items'][0]['available'] is True
-    assert top['rewatched'][0]['title'] == 'One'
-    assert top['rewatched'][0]['plays'] == 3
-    assert [c['channel'] for c in top['channels']] == ['MusRest', 'Rick Astley']
-    assert top['tags'] == [{'tag_id': tag.id, 'name': 'favourites', 'seconds': 900.0, 'plays': 1}]
+    assert [(c['channel'], c['seconds']) for c in top['channels']] == [
+        ('MusRest', 900.0),
+        ('Rick Astley', 150.0),
+    ]
 
 
 async def test_completion_and_library_share(test_database):

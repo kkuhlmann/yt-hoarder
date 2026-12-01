@@ -19,7 +19,6 @@ import { ListeningSummarySection } from "./stats/ListeningSummarySection"
 import { ListeningOverTimeSection } from "./stats/ListeningOverTimeSection"
 import { HistorySection } from "./stats/HistorySection"
 import { ListeningRhythmSection } from "./stats/ListeningRhythmSection"
-import { TopListeningSection } from "./stats/TopListeningSection"
 import { OnThisDaySection } from "./stats/OnThisDaySection"
 
 const NAV_SECTIONS: NavSection[] = [
@@ -27,7 +26,6 @@ const NAV_SECTIONS: NavSection[] = [
   { id: "listening", label: "Listening" },
   { id: "history", label: "History" },
   { id: "rhythm", label: "Rhythm" },
-  { id: "top-listening", label: "Most Played" },
   { id: "engagement", label: "Most Played" },
   { id: "storage", label: "Storage" },
   { id: "downloads", label: "Downloads" },
@@ -112,8 +110,7 @@ export function StatsCard({ onPlayMedia }: { onPlayMedia: (mediaId: number) => v
         />
         <OnThisDaySection onThisDay={listening.onThisDay} onPlay={onPlayMedia} />
         <ListeningRhythmSection rhythm={listening.rhythm} summary={listening.summary} />
-        <TopListeningSection top={listening.top} colors={colors} onPlay={onPlayMedia} />
-        <EngagementSection engagement={engagement} colors={colors} />
+        <EngagementSection engagement={engagement} channelTime={listening.top?.channels ?? null} colors={colors} />
         <StorageSection storage={storage} colors={colors} tooltipStyle={tooltipStyle} isMobile={isMobile} />
         <DownloadsOverTimeSection
           downloads={downloads}

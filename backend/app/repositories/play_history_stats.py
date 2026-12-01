@@ -2,9 +2,9 @@
 
 Two rules hold throughout:
 - Imported rows (seeded from `playback_state`) say *that* and *when* something was played,
-  never for how long. They count as plays — the calendar, streaks, rewatches, share of
-  library — and are left out of every figure measured in time. One stands for `plays`
-  plays, so per-item and all-time totals sum that column; per-day figures count it once.
+  never for how long. They count as plays — the calendar, streaks, share of library — and
+  are left out of every figure measured in time. One stands for `plays` plays, so per-item
+  and all-time totals sum that column; per-day figures count it once.
 - Days, weeks and hours are the user's local ones (`HistoryScope.tz`).
 
 No caching, unlike `repositories/stats.py`: these are indexed single-user queries, and a
@@ -13,7 +13,7 @@ figure that lags a play by five minutes looks broken right after watching someth
 
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import Float, String, and_, case, cast, distinct, func, literal
+from sqlalchemy import Float, and_, case, cast, distinct, func
 from sqlmodel import select
 
 from database import db
@@ -22,11 +22,9 @@ from models import (
     LIBRARY_MEDIA_TYPES,
     MediaAccess,
     MediaDetails,
-    MediaTag,
     MediaType,
     PlaylistMedia,
     PlaySession,
-    Tag,
     TaskStatus,
     User,
 )
@@ -374,45 +372,11 @@ async def rhythm(scope: HistoryScope) -> dict:
     return {'cells': cells, 'max_seconds': max((c['seconds'] for c in cells), default=0.0)}
 
 
-async def top(scope: HistoryScope, *, limit: int = 10, is_admin: bool = False) -> dict:
-    """Most-listened items, channels and tags by time, and the most-replayed items."""
+async def top(scope: HistoryScope, *, limit: int = 10) -> dict:
+    """The most-listened channels, by listening time."""
     seconds = func.sum(PlaySession.listened_seconds)
-    # A hard-deleted item has lost its id; its plays still group together by title.
-    item_key = case(
-        (
-            PlaySession.media_details_id.is_not(None),
-            cast(PlaySession.media_details_id, String),
-        ),
-        else_=literal('t:') + func.coalesce(PlaySession.title, ''),
-    )
-    item_columns = (
-        func.max(PlaySession.media_details_id),
-        func.max(PlaySession.title),
-        func.max(PlaySession.channel),
-    )
     async with db.get_async_session() as session:
-        item_rows = (
-            await session.execute(
-                select(*item_columns, seconds.label('seconds'), func.count())
-                .where(*_timed(scope))
-                .group_by(item_key)
-                .having(seconds > 0)
-                .order_by(seconds.desc(), func.max(PlaySession.title))
-                .limit(limit)
-            )
-        ).all()
-        plays = func.sum(PlaySession.plays)
-        rewatch_rows = (
-            await session.execute(
-                select(*item_columns, seconds.label('seconds'), plays.label('plays'))
-                .where(*scope.conditions())
-                .group_by(item_key)
-                .having(plays >= 2)
-                .order_by(plays.desc(), seconds.desc(), func.max(PlaySession.title))
-                .limit(limit)
-            )
-        ).all()
-        channel_rows = (
+        rows = (
             await session.execute(
                 select(PlaySession.channel, seconds.label('seconds'), func.count())
                 .where(*_timed(scope), PlaySession.channel.is_not(None))
@@ -422,53 +386,8 @@ async def top(scope: HistoryScope, *, limit: int = 10, is_admin: bool = False) -
                 .limit(limit)
             )
         ).all()
-        tag_rows = (
-            await session.execute(
-                select(Tag.id, Tag.name, seconds.label('seconds'), func.count())
-                .select_from(PlaySession)
-                .join(
-                    MediaTag,
-                    and_(
-                        MediaTag.media_details_id == PlaySession.media_details_id,
-                        MediaTag.user_id == scope.user_id,
-                    ),
-                )
-                .join(Tag, Tag.id == MediaTag.tag_id)
-                .where(*_timed(scope))
-                .group_by(Tag.id, Tag.name)
-                .having(seconds > 0)
-                .order_by(seconds.desc(), Tag.name)
-                .limit(limit)
-            )
-        ).all()
-        available = await available_media_ids(
-            session,
-            scope.user_id,
-            is_admin,
-            [r[0] for r in item_rows] + [r[0] for r in rewatch_rows],
-        )
-
-    def item(row) -> dict:
-        media_id, title, channel, secs, plays = row
-        return {
-            'media_details_id': media_id,
-            'title': title,
-            'channel': channel,
-            'seconds': float(secs or 0),
-            'plays': int(plays),
-            'available': media_id in available,
-        }
-
     return {
-        'items': [item(r) for r in item_rows],
-        'rewatched': [item(r) for r in rewatch_rows],
-        'channels': [
-            {'channel': c, 'seconds': float(s or 0), 'plays': int(n)} for c, s, n in channel_rows
-        ],
-        'tags': [
-            {'tag_id': t, 'name': name, 'seconds': float(s or 0), 'plays': int(n)}
-            for t, name, s, n in tag_rows
-        ],
+        'channels': [{'channel': c, 'seconds': float(s or 0), 'plays': int(n)} for c, s, n in rows]
     }
 
 

@@ -228,11 +228,11 @@ stays the resume position; nothing about history may change it.
   knows when to stop paging back. `q` is a parameter rather than part of `HistoryScope`, because the
   scope also feeds summary, top and rhythm, which a search must not narrow.
 - **Imported rows have dates but no time.** The migration seeds one per `playback_state` row with a
-  `last_accessed`. They count as plays (calendar, streaks, rewatches, share of library played,
+  `last_accessed`. They count as plays (calendar, streaks, share of library played,
   watched folders, `play_count`), and every figure measured in time filters `imported = false`.
 - **A row stands for `plays` plays**: 1, except an imported row, which carries the item's old
   `access_count` (debounced to one per play session). Per-item and all-time totals — `play_count`,
-  rewatches, the summary's all-time plays, Stats' Most Played — **sum `plays`, never `count(*)`**.
+  the summary's all-time plays, Stats' Most Played — **sum `plays`, never `count(*)`**.
   Per-day figures (calendar, streaks, week/month/year totals, watched folders) count rows, since an
   imported row has one date and stacking its plays there would invent a busy day.
   `playback_state.access_count` is gone (`drop_playback_access_count`): history is the only play

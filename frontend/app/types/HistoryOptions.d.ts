@@ -84,20 +84,8 @@ export interface ListeningRhythm {
   max_seconds: number
 }
 
-export interface TopItem {
-  media_details_id: number | null
-  title: string | null
-  channel: string | null
-  seconds: number
-  plays: number
-  available: boolean
-}
-
 export interface TopListening {
-  items: TopItem[]
-  rewatched: TopItem[]
   channels: { channel: string; seconds: number; plays: number }[]
-  tags: { tag_id: number; name: string; seconds: number; plays: number }[]
 }
 
 export interface OnThisDay {

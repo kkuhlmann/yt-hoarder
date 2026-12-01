@@ -127,8 +127,8 @@ async def get_rhythm(scope: HistoryScope = Depends(history_scope)):
 
 
 @router.get('/top')
-async def get_top(request: Request, scope: HistoryScope = Depends(history_scope)):
-    return await history_stats.top(scope, is_admin=request.state.is_admin)
+async def get_top(scope: HistoryScope = Depends(history_scope)):
+    return await history_stats.top(scope)
 
 
 @router.get('/on-this-day')
