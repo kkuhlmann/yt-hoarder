@@ -7,7 +7,7 @@ import { Bars2Icon } from "@heroicons/react/20/solid"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { StarRating } from "@/app/_components/StarRating"
-import { ActionList, actionsHeaderStrip } from "@/app/_components/data/ActionList"
+import { actionColumns } from "@/app/_components/data/ActionList"
 import { MediaTypeIcon } from "@/app/_components/data/Thumb"
 import type { ActionDescriptor } from "@/app/_components/data/ActionList"
 import { useRowDrag } from "@/app/_components/data/DataTable"
@@ -295,17 +295,7 @@ export function buildDownloadColumns({
       mobile: "hidden",
       render: (row) => <span className={monoCell}>{row.play_count ?? 0}</span>,
     },
-    {
-      key: "actions",
-      label: actionsHeaderStrip(actions),
-      stopRowClick: true,
-      mobile: "hidden",
-      render: (row) => (
-        <div className="flex items-center gap-1 [&_svg]:h-4 [&_svg]:w-4">
-          <ActionList actions={actions} row={row} />
-        </div>
-      ),
-    },
+    ...actionColumns(actions),
   ]
 }
 

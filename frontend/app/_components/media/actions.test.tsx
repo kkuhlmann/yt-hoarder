@@ -14,6 +14,7 @@ const args: BuildMediaActionsArgs = {
   actions: {} as MediaActions,
   dialogs: { open: vi.fn() } as unknown as MediaDialogs,
   onClip: vi.fn(),
+  offlineSupported: true,
 }
 
 const keys = (overrides: Partial<BuildMediaActionsArgs>) =>
@@ -44,7 +45,7 @@ describe("buildMediaActions", () => {
   ])("shows a %s row in the All view only what it can do", (mediaType, shown) => {
     const row = { media_details_id: 1, media_type: mediaType, status: "COMPLETE" } as never
     const visible = buildMediaActions({ ...args, status: "ALL" })
-      .filter((action) => !action.hidden?.(row))
+      .filter((action) => !action.unavailable?.(row))
       .map((action) => action.key)
 
     expect(visible).toEqual(shown)
@@ -77,6 +78,22 @@ describe("buildMediaActions", () => {
     remove.onClick!(row)
 
     expect(open).toHaveBeenCalledWith("deleteTranscripts", row)
+  })
+
+  it("leaves the offline button out where offline can't work", () => {
+    expect(keys({ offlineSupported: false })).not.toContain("offline")
+  })
+
+  it.each([
+    ["the owner", { id: 1, is_admin: false }, false],
+    ["an admin", { id: 2, is_admin: true }, false],
+    ["anyone else", { id: 2, is_admin: false }, true],
+  ])("lets %s share, or grays Share out", (_who, user, grayed) => {
+    const row = { media_details_id: 1, owner_id: 1, status: "COMPLETE" } as never
+    for (const status of ["COMPLETE", "TRANSCRIPTS"]) {
+      const share = buildMediaActions({ ...args, status, user }).find((a) => a.key === "share")!
+      expect(share.disabled!(row)).toBe(grayed)
+    }
   })
 
   it("keeps only the offline button in offline mode, whatever the scope", () => {

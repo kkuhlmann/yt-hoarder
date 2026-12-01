@@ -2,6 +2,8 @@
 
 import { LinkIcon } from "@heroicons/react/20/solid"
 
+import { actionColumns } from "@/app/_components/data/ActionList"
+import type { ActionDescriptor } from "@/app/_components/data/ActionList"
 import type { Column } from "@/app/_components/data/DataTable"
 import {
   formatDuration,
@@ -42,11 +44,9 @@ export function PlaylistSource({ playlist }: { playlist: Playlist }) {
 }
 
 export function buildPlaylistColumns({
-  renderActions,
-  actionsLabel,
+  actions,
 }: {
-  renderActions: (playlist: Playlist) => React.ReactNode
-  actionsLabel: React.ReactNode
+  actions: ActionDescriptor<Playlist>[]
 }): Column<Playlist>[] {
   return [
     {
@@ -122,16 +122,6 @@ export function buildPlaylistColumns({
       mobile: "hidden",
       render: (playlist) => timestampCell(playlist.updated_at),
     },
-    {
-      key: "actions",
-      label: actionsLabel,
-      stopRowClick: true,
-      mobile: "hidden",
-      render: (playlist) => (
-        <div className="flex items-center gap-1 [&_svg]:h-4 [&_svg]:w-4">
-          {renderActions(playlist)}
-        </div>
-      ),
-    },
+    ...actionColumns(actions),
   ]
 }

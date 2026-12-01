@@ -16,7 +16,6 @@ import {
   ArrowUpCircleIcon,
 } from "@heroicons/react/20/solid"
 import { ArrowDownTrayIcon } from "@heroicons/react/24/outline"
-import toast from "react-hot-toast"
 
 import { OfflineDownloadButton } from "./OfflineDownloadButton"
 import { StreamTranscriptButton, UpgradeMediaButton } from "./UpgradeMedia"
@@ -212,7 +211,17 @@ export type BuildMediaActionsArgs = {
   compact?: boolean
   /** True when the app is showing its downloaded library. */
   offlineMode?: boolean
+  /**
+   * `useOfflineSupported()`. Required, so no surface can forget it: where offline
+   * can't work the save button renders nothing, and a table would keep its column.
+   */
+  offlineSupported: boolean
 }
+
+const canManage = (row: Download, user: CurrentUser) =>
+  row.owner_id === user?.id || !!user?.is_admin
+
+const OWNER_ONLY_SHARING = "Only the owner can manage sharing"
 
 const tagsAction = (dialogs: MediaDialogs): ActionDescriptor<Download> => ({
   key: "tags",
@@ -227,13 +236,9 @@ const shareAction = (user: CurrentUser, dialogs: MediaDialogs): ActionDescriptor
   key: "share",
   title: "Share",
   icon: UserPlusIcon,
-  onClick: (row) => {
-    if (row.owner_id !== user?.id && !user?.is_admin) {
-      toast.error("Only the owner can manage sharing")
-      return
-    }
-    dialogs.open("share", row)
-  },
+  onClick: (row) => dialogs.open("share", row),
+  disabled: (row) => !canManage(row, user),
+  disabledTitle: OWNER_ONLY_SHARING,
   buttonClassName: "hover:bg-matrix/20",
   iconClassName: "text-text-muted hover:text-matrix",
 })
@@ -278,8 +283,8 @@ function transcriptsViewActions(
     { ...tagsAction(dialogs), disabled: deleted, disabledTitle: "Deleted media has no tags" },
     {
       ...shareAction(user, dialogs),
-      disabled: deleted,
-      disabledTitle: "Deleted media can't be shared",
+      disabled: (row) => deleted(row) || !canManage(row, user),
+      disabledTitle: (row) => (deleted(row) ? "Deleted media can't be shared" : OWNER_ONLY_SHARING),
     },
     {
       key: "delete",
@@ -303,7 +308,8 @@ const UPGRADE_ACTION: ActionDescriptor<Download> = {
   key: "upgrade",
   title: "Download",
   headerIcon: ArrowUpCircleIcon,
-  hidden: (row) => upgradeTargets(row.media_type).length === 0,
+  unavailable: (row) => upgradeTargets(row.media_type).length === 0,
+  unavailableTitle: "Already downloaded",
   render: (row) => <UpgradeMediaButton row={row} />,
 }
 
@@ -331,6 +337,7 @@ export function buildMediaActions({
   onViewTranscript,
   compact = false,
   offlineMode = false,
+  offlineSupported,
 }: BuildMediaActionsArgs): ActionDescriptor<Download>[] {
   if (offlineMode) return [OFFLINE_ACTION]
 
@@ -397,8 +404,8 @@ export function buildMediaActions({
       key: "transcript",
       title: "Transcript Status",
       headerIcon: BookOpenIcon,
-      // A transcript-only item's transcript is the item itself.
-      hidden: (row) => row.media_type === "TRANSCRIPT",
+      unavailable: (row) => row.media_type === "TRANSCRIPT",
+      unavailableTitle: "This item is a transcript",
       render: (row) =>
         row.media_type === "STREAM" ? (
           <StreamTranscriptButton row={row} />
@@ -418,18 +425,22 @@ export function buildMediaActions({
       key: "playlist",
       title: "Add to playlist",
       icon: PlayCircleIcon,
-      hidden: noFile,
+      unavailable: noFile,
+      unavailableTitle: "No file to add to a playlist",
       onClick: (row) => dialogs.open("addToPlaylist", row),
       buttonClassName: "hover:bg-matrix/20",
       iconClassName: "text-text-muted hover:text-matrix",
     },
     shareAction(user, dialogs),
-    { ...OFFLINE_ACTION, hidden: noFile },
+    ...(offlineSupported
+      ? [{ ...OFFLINE_ACTION, unavailable: noFile, unavailableTitle: "No file to save offline" }]
+      : []),
     {
       key: "clip",
       title: "Create clip",
       icon: ScissorsIcon,
-      hidden: noFile,
+      unavailable: noFile,
+      unavailableTitle: "No file here: clip it from its page",
       onClick: (row) => onClip?.(row),
       buttonClassName: "hover:bg-matrix/20",
       iconClassName: "text-text-muted hover:text-matrix",

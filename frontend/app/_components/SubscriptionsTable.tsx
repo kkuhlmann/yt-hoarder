@@ -127,7 +127,7 @@ export function SubscriptionsTable({
       key: "checkNow",
       title: "Check for new videos now",
       icon: BoltIcon,
-      hidden: (sub) => !canManage(sub),
+      unavailable: (sub) => !canManage(sub),
       onClick: checkNow,
       buttonClassName: "hover:bg-matrix/20",
       iconClassName: "text-text-muted hover:text-matrix",
