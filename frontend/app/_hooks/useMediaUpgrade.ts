@@ -14,19 +14,22 @@ import {
 export function useMediaUpgrade() {
   const [pending, setPending] = useState<UpgradeTarget | null>(null)
 
-  const upgrade = useCallback(async (url: string, from: string, target: UpgradeTarget) => {
-    setPending(target)
-    try {
-      await axios.post(apiUrl("/ytdl/"), upgradeRequestBody(url, target, from))
-      toast.success(upgradeStartedMessage(target, from))
-    } catch (error) {
-      // The server's 409s already say why: already downloaded, a cancelled task holding
-      // the URL, or a deletion that needs Overwrite.
-      toast.error(errorMessage(error, "Could not start the download"))
-    } finally {
-      setPending(null)
-    }
-  }, [])
+  const upgrade = useCallback(
+    async (url: string, from: string, target: UpgradeTarget, quality?: string) => {
+      setPending(target)
+      try {
+        await axios.post(apiUrl("/ytdl/"), upgradeRequestBody(url, target, quality))
+        toast.success(upgradeStartedMessage(target, from))
+      } catch (error) {
+        // The server's 409s already say why: already downloaded, a cancelled task holding
+        // the URL, or a deletion that needs Overwrite.
+        toast.error(errorMessage(error, "Could not start the download"))
+      } finally {
+        setPending(null)
+      }
+    },
+    [],
+  )
 
   return { upgrade, pending }
 }

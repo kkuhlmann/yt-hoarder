@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest"
-import { upgradeRequestBody, upgradeStartedMessage, upgradeTargets } from "./mediaUpgrade"
+import {
+  upgradeRequestBody,
+  upgradeStartedMessage,
+  upgradeTargets,
+} from "./mediaUpgrade"
 
 const URL = "https://www.youtube.com/watch?v=abc"
 
 describe("upgradeTargets", () => {
   it.each([
-    ["STREAM", ["VIDEO", "AUDIO", "TRANSCRIPT"]],
+    ["STREAM", ["VIDEO", "AUDIO"]],
     ["TRANSCRIPT", ["VIDEO", "AUDIO"]],
     ["VIDEO", []],
     ["AUDIO", []],
@@ -16,8 +20,8 @@ describe("upgradeTargets", () => {
 })
 
 describe("upgradeRequestBody", () => {
-  it("downloads a stream-only item as asked, with no transcript", () => {
-    expect(upgradeRequestBody(URL, "AUDIO", "STREAM")).toMatchObject({
+  it("downloads as asked, never asking for a transcript", () => {
+    expect(upgradeRequestBody(URL, "AUDIO")).toMatchObject({
       url: URL,
       media_type: "AUDIO",
       audio_only: true,
@@ -25,13 +29,24 @@ describe("upgradeRequestBody", () => {
       overwrite: false,
       download_playlist: false,
     })
-  })
-
-  it("keeps a transcript-only item's transcript, so the download can replace it", () => {
-    expect(upgradeRequestBody(URL, "VIDEO", "TRANSCRIPT")).toMatchObject({
+    expect(upgradeRequestBody(URL, "VIDEO")).toMatchObject({
       media_type: "VIDEO",
       audio_only: false,
-      generate_transcript: true,
+      generate_transcript: false,
+    })
+  })
+
+  it.each([
+    ["VIDEO", { download_quality: "720P", audio_quality: "BEST" }],
+    ["AUDIO", { download_quality: "BEST", audio_quality: "720P" }],
+  ] as const)("puts a %s quality in its own field", (target, fields) => {
+    expect(upgradeRequestBody(URL, target, "720P")).toMatchObject(fields)
+  })
+
+  it("defaults to the best quality", () => {
+    expect(upgradeRequestBody(URL, "VIDEO")).toMatchObject({
+      download_quality: "BEST",
+      audio_quality: "BEST",
     })
   })
 })

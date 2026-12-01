@@ -6,6 +6,7 @@ import toast from "react-hot-toast"
 import { apiUrl, errorMessage } from "@/app/lib/api"
 import { mediaApi } from "@/app/lib/mediaApi"
 import { useFetchEffect } from "@/app/_hooks/useFetchEffect"
+import { useMediaUpgrade } from "@/app/_hooks/useMediaUpgrade"
 import { useStoredValue, writeStored } from "@/app/_hooks/useStoredValue"
 import { requestTranscript } from "@/app/_hooks/useMediaActions"
 import { useAuth } from "@/app/context/AuthContext"
@@ -92,8 +93,16 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
     [mediaId]
   )
 
+  const { upgrade } = useMediaUpgrade()
+
   const generate = useCallback(() => {
     if (mediaId === null) return
+    // Nothing to transcribe here, so it becomes a transcript-only item of its own; this
+    // item has no job to watch.
+    if (doc?.media.media_type === "STREAM") {
+      void upgrade(doc.media.url, "STREAM", "TRANSCRIPT")
+      return
+    }
     requestTranscript(mediaId)
       .then(() => {
         toast.success("Transcript job started")
@@ -101,7 +110,7 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
         patchMedia({ transcript_task_status: "QUEUED", transcript_task_progress: 0 })
       })
       .catch((error) => toast.error(errorMessage(error, "Failed to start the transcript job")))
-  }, [mediaId, patchMedia])
+  }, [mediaId, patchMedia, doc, upgrade])
 
   return {
     doc,

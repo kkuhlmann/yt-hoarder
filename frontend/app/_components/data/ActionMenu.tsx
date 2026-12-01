@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { createContext, useContext, useState } from "react"
 import { EllipsisHorizontalIcon } from "@heroicons/react/20/solid"
 
 import { cn } from "@/lib/utils"
@@ -9,6 +9,14 @@ import {
   PopoverTrigger,
   PopoverContent,
 } from "@/components/ui/popover"
+
+const CloseActionMenu = createContext<() => void>(() => {})
+
+/**
+ * Closes the enclosing ⋯ menu, for an action whose own popover is marked
+ * `data-action-menu-keep-open`. A no-op where the action isn't in one.
+ */
+export const useCloseActionMenu = () => useContext(CloseActionMenu)
 
 /**
  * A row's or card's actions behind a single ⋯ chip.
@@ -53,7 +61,14 @@ export function ActionMenu({
         // Capture phase: every action handler calls stopPropagation, so a
         // bubble-phase handler here would never run. Closing matters because
         // several actions open dialogs that would fight the popover for focus.
-        onClickCapture={() => setOpen(false)}
+        // The exception is an action that opens a popover of its own, which marks its
+        // trigger and content `data-action-menu-keep-open`: that popover lives inside
+        // this one (React events cross portals), so closing here would unmount it as
+        // it opens, or on any tap inside it. It closes this menu via useCloseActionMenu.
+        onClickCapture={(e) => {
+          if ((e.target as Element).closest?.("[data-action-menu-keep-open]")) return
+          setOpen(false)
+        }}
       >
         {/* One row, always. The longest strips run to nine icons, so the button
             size is chosen to fit that many across the narrowest phone: 9 × 28px
@@ -68,7 +83,7 @@ export function ActionMenu({
             "[&_svg]:h-4 [&_svg]:w-4 [&_button]:shrink-0 [&_button]:p-1.5",
           )}
         >
-          {actions}
+          <CloseActionMenu.Provider value={() => setOpen(false)}>{actions}</CloseActionMenu.Provider>
         </div>
       </PopoverContent>
     </Popover>

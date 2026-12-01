@@ -286,6 +286,12 @@ them, and an owner can't lose `owner_id` — which is also why the subscription 
 `.claude/rules/backend-domains.md`; the frontend's single media page (no modal) is in
 `.claude/rules/frontend.md`.
 
+**A download of the URL adopts the transcript rather than making another.** On success (or a file
+already on disk), `_adopt_transcript_only_blocks` (`tasks/downloads.py`) copies the transcript-only
+row's blocks and embeddings onto the downloaded row, which is what lets it supersede the entry, and
+marks any chained transcript job SKIPPED. A row that already has blocks is left alone. The copy never
+raises: the media is already on disk, and the job's catch-all would retry the whole download.
+
 ## Stream-only media
 
 A `MediaType.STREAM` item keeps a `MediaDetails` row (metadata and a kept thumbnail) and nothing

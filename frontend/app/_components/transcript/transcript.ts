@@ -16,7 +16,6 @@ export type TranscriptDocument = {
     playable: boolean
     /** The viewer's own. */
     rating: number | null
-    access_count: number
     /** Plays in the viewer's history. */
     play_count: number
     /** Where the viewer left off, null if never played. */
@@ -94,6 +93,8 @@ export function transcriptButtonState(
   if (offline || !doc) return "none"
   if (doc.blocks.length > 0) return "show"
   if (isTranscribing(doc)) return "working"
+  // A stream-only item is indexed as a new transcript-only item, which anyone may ask for.
+  if (doc.media.media_type === "STREAM") return "generate"
   const owner = doc.media.owner_id !== null && doc.media.owner_id === user?.id
   return doc.media.playable && (owner || user?.is_admin) ? "generate" : "none"
 }

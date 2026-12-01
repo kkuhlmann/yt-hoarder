@@ -681,6 +681,25 @@ def _post_download_update(dto: DownloadJobDTO, download_info: dict | None) -> di
     return serialize_download_job(dto).get('media_details') or {}
 
 
+def _adopt_transcript_only_blocks(ctx: JobContext, task_id: str, dto: DownloadJobDTO) -> None:
+    """Reuse the URL's transcript-only transcript instead of transcribing the download again.
+
+    Never raises: the media is already on disk, and the catch-all in run_download_job would
+    turn a failed copy into a retry of the whole download.
+    """
+    md_dto = dto.media_details
+    if not md_dto or not md_dto.id:
+        return
+    try:
+        copied = tb_repo.sync_adopt_transcript_only_blocks(md_dto.id, dto.url)
+    except Exception:
+        logger.exception(f'Download {task_id}: could not copy the transcript-only transcript')
+        return
+    if copied:
+        ctx.skip_downstream = True
+        tr_repo.sync_skip_downstream_transcripts(task_id, 'Skipped - transcript already exists')
+
+
 def _stage_transcript_thumbnail(url: str, download_info: dict | None) -> None:
     """Stage a transcript-only item's thumbnail; TranscriptHooks keeps it once the transcript lands."""
     staged = staged_thumbnail_path(url)
@@ -940,6 +959,8 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
                     tr_repo.sync_skip_downstream_transcripts(
                         task_id, 'Skipped - transcript already exists'
                     )
+                else:
+                    _adopt_transcript_only_blocks(ctx, task_id, dto)
                 return _handle_file_already_exists(task_id, dto, existing_file)
 
             # Quota check: skip (terminal, no retry) if the owner is at/over their storage limit
@@ -987,6 +1008,7 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
                     cookie_file=cookie_file,
                 )
 
+        _adopt_transcript_only_blocks(ctx, task_id, dto)
         return _post_download_update(dto, download_info)
 
     except (SkipJob, JobCancelled):

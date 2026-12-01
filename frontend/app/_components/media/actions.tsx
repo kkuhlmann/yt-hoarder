@@ -19,7 +19,7 @@ import { ArrowDownTrayIcon } from "@heroicons/react/24/outline"
 import toast from "react-hot-toast"
 
 import { OfflineDownloadButton } from "./OfflineDownloadButton"
-import { UpgradeMediaButton } from "./UpgradeMedia"
+import { StreamTranscriptButton, UpgradeMediaButton } from "./UpgradeMedia"
 import type { ActionDescriptor } from "@/app/_components/data/ActionList"
 import type { MediaActions } from "@/app/_hooks/useMediaActions"
 import type { MediaDialogs } from "./MediaActionDialogs"
@@ -301,7 +301,7 @@ const OFFLINE_ACTION: ActionDescriptor<Download> = {
 
 const UPGRADE_ACTION: ActionDescriptor<Download> = {
   key: "upgrade",
-  title: "Download or index",
+  title: "Download",
   headerIcon: ArrowUpCircleIcon,
   hidden: (row) => upgradeTargets(row.media_type).length === 0,
   render: (row) => <UpgradeMediaButton row={row} />,
@@ -397,16 +397,20 @@ export function buildMediaActions({
       key: "transcript",
       title: "Transcript Status",
       headerIcon: BookOpenIcon,
-      hidden: noFile,
-      render: (row) => (
-        <TranscriptStatus
-          row={row}
-          user={user}
-          compact={compact}
-          onCancel={(id) => actions.deleteTranscripts(id)}
-          onGenerate={(id) => actions.generateTranscript(id)}
-        />
-      ),
+      // A transcript-only item's transcript is the item itself.
+      hidden: (row) => row.media_type === "TRANSCRIPT",
+      render: (row) =>
+        row.media_type === "STREAM" ? (
+          <StreamTranscriptButton row={row} />
+        ) : (
+          <TranscriptStatus
+            row={row}
+            user={user}
+            compact={compact}
+            onCancel={(id) => actions.deleteTranscripts(id)}
+            onGenerate={(id) => actions.generateTranscript(id)}
+          />
+        ),
     },
     UPGRADE_ACTION,
     tagsAction(dialogs),

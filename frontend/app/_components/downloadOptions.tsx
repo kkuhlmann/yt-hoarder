@@ -73,13 +73,18 @@ export const MEDIA_MODE_LABELS: Record<MediaMode, string> = Object.fromEntries(
   MEDIA_MODES.map((m) => [m.value, m.label])
 ) as Record<MediaMode, string>
 
-/** One exclusive choice of what to keep, shared by the download and subscription forms. */
+/**
+ * One exclusive choice of what to keep, shared by the download and subscription forms and
+ * the upgrade menu, which offers only the modes that keep more than the item has.
+ */
 export function MediaModeSelector({
   value,
   onChange,
+  modes,
 }: {
   value: MediaMode
   onChange: (mode: MediaMode) => void
+  modes?: readonly MediaMode[]
 }) {
   return (
     <div
@@ -87,7 +92,7 @@ export function MediaModeSelector({
       aria-label="What to keep"
       className="inline-flex rounded-md border border-border overflow-hidden"
     >
-      {MEDIA_MODES.map((mode) => (
+      {MEDIA_MODES.filter((mode) => !modes || modes.includes(mode.value)).map((mode) => (
         <button
           key={mode.value}
           type="button"

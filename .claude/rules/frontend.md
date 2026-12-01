@@ -69,7 +69,8 @@ A new playback surface should be one more host, not a second copy of the panel.
   after the page opens.
 - **`TranscriptButton`'s states mirror the server's rules** (`transcriptButtonState`). Generate shows
   only with a file to transcribe and for the owner or an admin, since `POST …/transcripts/{id}/create`
-  refuses anyone else. Nothing shows offline.
+  refuses anyone else. A stream-only item is the exception: it shows Generate to anyone, which
+  indexes it as a transcript-only item through `POST /ytdl/`. Nothing shows offline.
 - **`TranscriptPanel`'s search keeps passages containing every typed word**, and the list stops
   auto-scrolling while a search is active, so results don't move under the user.
 - **`TranscriptPanel` holds the playing passage second from the top while Follow is on**, with the
@@ -118,14 +119,26 @@ A new playback surface should be one more host, not a second copy of the panel.
   `status === "COMPLETE"` check. All mixes in rows with no file, so:
   - a click on one opens the embed page (`openNoFilePage` in `DownloadsCard`) rather than playing it,
     with the transcript panel showing only for a transcript-only item;
-  - its row actions hide what needs a file (transcript status, playlist, offline save, clip) per row,
-    with `hidden`, and add `UPGRADE_ACTION`;
+  - its row actions hide what needs a file (playlist, offline save, clip) per row, with `hidden`,
+    and add `UPGRADE_ACTION`. The transcript slot hides only for a transcript-only row; a
+    stream-only row gets `StreamTranscriptButton` there;
   - Play All and Shuffle already skip it: the queue pool keeps only rows with a file, and a no-file
     track would make neither player visible.
-- **Upgrades are plain `POST /ytdl/` requests** (`lib/mediaUpgrade.ts`, `useMediaUpgrade`), offered
-  on a stream-only or transcript-only item's row and its embed page. One from a transcript-only item
-  asks for a transcript, since the full row only replaces it once it has transcript blocks. The
-  server's 409s already explain a refusal, so the hook shows them as they are.
+- **Upgrades are plain `POST /ytdl/` requests** (`lib/mediaUpgrade.ts`, `useMediaUpgrade`).
+  - **Downloads** come from the upgrade menu on a stream-only or transcript-only item's row and its
+    embed page. Both render one form (`UpgradeForm`): `MediaModeSelector` limited to Video and
+    Audio, the download form's quality list, and a submit button; nothing is sent before it. It
+    never asks for a transcript: the row's book icon makes one afterwards, and a transcript-only
+    item's is copied over by the download job (see the root `AGENTS.md`).
+  - **A stream-only item's transcript** comes from its Generate transcript controls, the row's book
+    icon (`StreamTranscriptButton`) and the media page's button, not from that menu. With no file to
+    transcribe, both index the URL as a new transcript-only item, which anyone may ask for.
+  - The server's 409s already explain a refusal, so the hook shows them as they are.
+- **An action that opens its own popover marks its trigger *and* content
+  `data-action-menu-keep-open`, and closes the menu with `useCloseActionMenu`.** On touch devices the
+  row's actions sit inside `ActionMenu`, which closes on any tap inside it, and React events reach it
+  from the portalled popover too. Unmarked, that close unmounts the nested popover as it opens (on a
+  phone it flashes and vanishes) or on any tap at its controls.
 - **The download and subscription forms choose one mode** (`MediaModeSelector`, `downloadOptions.tsx`):
   Video, Audio, Transcript only or Stream only. `formMediaFields` turns it into `media_type` and a
   matching `audio_only`, which a download still reads.

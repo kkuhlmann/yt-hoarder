@@ -38,7 +38,7 @@ describe("buildMediaActions", () => {
   })
 
   it.each([
-    ["STREAM", ["upgrade", "tags", "share", "delete"]],
+    ["STREAM", ["transcript", "upgrade", "tags", "share", "delete"]],
     ["TRANSCRIPT", ["upgrade", "tags", "share", "delete"]],
     ["VIDEO", ["transcript", "tags", "playlist", "share", "offline", "clip", "delete"]],
   ])("shows a %s row in the All view only what it can do", (mediaType, shown) => {

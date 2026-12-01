@@ -29,7 +29,6 @@ const doc = (
     thumbnail_path: null,
     playable: false,
     rating: null,
-    access_count: 0,
     play_count: 0,
     playback_position: null,
     owner_id: 1,
@@ -81,6 +80,12 @@ describe("transcriptButtonState", () => {
 
   it("offers nothing without a file to transcribe", () => {
     expect(transcriptButtonState(doc({ playable: false }), owner, false)).toBe("none")
+  })
+
+  it("offers anyone the transcript of a stream-only item, indexed from YouTube", () => {
+    expect(transcriptButtonState(doc({ media_type: "STREAM" }), { id: 9 }, false)).toBe(
+      "generate"
+    )
   })
 
   it.each(["QUEUED", "IN_PROGRESS", "RETRY"])("is working while the job is %s", (status) => {
