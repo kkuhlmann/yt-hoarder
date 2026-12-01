@@ -303,7 +303,8 @@ you had opened it before, so **Plays** and **Most Played** show the whole total.
 
 - **Watch with the transcript.** The **Transcript** button on any media page shows it beside the
   player (below it on a phone). The playing line is highlighted, clicking a line jumps there, and the
-  search box filters to matching lines. Media without one offers **Generate transcript**.
+  search box filters to matching lines. Media without one offers **Generate transcript**, which
+  uses the video's English YouTube captions when it can fetch them and runs Whisper otherwise.
 - **The Transcripts view**, picked at the top of the Library tab, lists everything you can search:
   transcript-only items, library media with a transcript, and deleted media whose transcript you
   kept. It has the other views' grid, folders and bulk actions.

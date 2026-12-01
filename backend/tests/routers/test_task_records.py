@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from database import db
 from models import MediaType, TaskRecord, TaskStatus, TaskType
 
@@ -539,6 +541,35 @@ def test_retry_cancelled_transcript_task(mock_revoke, mock_dispatch, authenticat
     assert data['retried_count'] == 1
     assert 'new-transcript-task-id' in data['task_ids']
     mock_dispatch.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ('overwrite', 'flag', 'other'),
+    [(False, 'fetch_captions', 'force_recompute'), (True, 'force_recompute', 'fetch_captions')],
+)
+@patch('repositories.task_records.retry._dispatch_transcript_task')
+@patch('repositories.task_records.retry._cancel_and_reassign_task_id', new_callable=AsyncMock)
+def test_retry_transcript_fetches_captions_unless_overwrite(
+    mock_revoke, mock_dispatch, authenticated_client, overwrite, flag, other
+):
+    """A plain retry tries YouTube captions first; an overwrite forces Whisper instead."""
+    user_id = _get_user_id_from_client(authenticated_client)
+    session = db.get_sync_session()
+    try:
+        record_id = _create_cancelled_transcript_task_with_media(session, user_id)
+    finally:
+        session.close()
+    mock_revoke.return_value = ('task-retry-transcript-cancelled', 'new-transcript-task-id')
+
+    response = authenticated_client.post(
+        f'/tasks/{record_id}/retry',
+        json={'retry_downstream': False, 'overwrite': overwrite},
+    )
+
+    assert response.status_code == 200
+    transcript_data = mock_dispatch.call_args.args[0]
+    assert transcript_data[flag] is True
+    assert other not in transcript_data
 
 
 def test_retry_task_incomplete_upstream(authenticated_client):

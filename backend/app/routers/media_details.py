@@ -413,7 +413,7 @@ async def semantic_search(
 async def create_transcript(
     request: Request, id: int, user_id: int = Depends(get_required_user_id)
 ):
-    # Owner-only: generating a transcript enqueues a CPU-heavy Whisper job and mutates
+    # Owner-only: generating a transcript can enqueue a CPU-heavy Whisper job and mutates
     # the media record (transcript_task_record_id). Kept symmetric with the owner-only
     # delete_transcripts endpoint so a shared/read-only user can't drive either side.
     md = await get_entity_or_404(
@@ -500,7 +500,7 @@ async def create_transcript(
     await orch.submit(
         JobSpec(
             job_name=TRANSCRIPT_JOB,
-            args=(serialize_media_details(md_dto),),
+            args=({**serialize_media_details(md_dto), 'fetch_captions': True},),
             task_id=transcript_task_id,
             priority=DIRECT_DOWNLOAD_PRIORITY,
             user_id=user_id,

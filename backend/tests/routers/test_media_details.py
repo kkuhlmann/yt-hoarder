@@ -809,6 +809,18 @@ def test_create_transcript_sets_task_record_user_id(monkeypatch, authenticated_c
     )
 
 
+def test_create_transcript_asks_the_job_to_fetch_captions(monkeypatch, authenticated_client):
+    submit = _mock_orch_submit(monkeypatch)
+    monkeypatch.setattr('routers.media_details.publish_status_change', MagicMock())
+
+    response = authenticated_client.post('/media-details/transcripts/2/create')
+
+    assert response.status_code == 200, response.text
+    spec = submit.call_args.args[0]
+    assert spec.args[0]['fetch_captions'] is True
+    assert spec.args[0]['id'] == 2
+
+
 def test_retry_transcript_backfills_null_user_id(monkeypatch, authenticated_client):
     """Retrying a transcript must backfill user_id on the reused TaskRecord."""
     _mock_orch_submit(monkeypatch)

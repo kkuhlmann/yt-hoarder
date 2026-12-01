@@ -434,6 +434,8 @@ async def _serialize_retry_data(session, task_record: TaskRecord, overwrite: boo
         )
         if overwrite:
             serialized_data['force_recompute'] = True
+        else:
+            serialized_data['fetch_captions'] = True
 
     elif task_record.task_type == TaskType.SPRITE_GENERATION:
         serialized_data = await _fetch_sprites_task_serialized(session, task_record)

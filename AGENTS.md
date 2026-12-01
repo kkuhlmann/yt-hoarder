@@ -253,6 +253,15 @@ retried the whole download to FAILED and the transcript never reached Whisper, s
 transcript job falls through to Whisper. Don't reach for `ignoreerrors=True` instead: it swallows
 real media errors too, and a download that fetched nothing would return as a success.
 
+**Generate transcript fetches captions before Whisper; a download-chained transcript doesn't.**
+The button and a non-overwrite retry of its task put `fetch_captions` in the job payload, and
+`run_transcript_job` writes the captions beside the media file, where `create_transcript_blocks`
+already looks, before falling through to Whisper. It runs on the ml lane rather than queueing behind
+the downloads lane. A chained job skips it because its download already asked for captions in the
+same yt-dlp run, so a second fetch would only repeat an `extract_info` for videos that have none.
+Startup recovery rebuilds payloads from the database, so a recovered job loses the flag and goes
+straight to Whisper.
+
 ## Transcript-only media
 
 A `MediaType.TRANSCRIPT` item is indexed for search but never kept as media: its row ends `COMPLETE`

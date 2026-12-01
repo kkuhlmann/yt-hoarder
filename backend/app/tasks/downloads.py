@@ -1,4 +1,3 @@
-import contextlib
 import os
 from datetime import timedelta
 
@@ -48,10 +47,9 @@ from ytdlp.options import (
 )
 from ytdlp.playlists import is_repeat_download
 from ytdlp.subtitles import (
-    find_subtitle_file,
     is_subtitle_download_error,
-    parse_subtitle_file,
     prefer_untranslated_captions,
+    usable_subtitle_file,
 )
 from ytdlp.urls import get_url_hash
 
@@ -769,20 +767,7 @@ def _check_file_exists_on_disk(dto: DownloadJobDTO, outtmpl: str) -> tuple[str |
 
 
 def _staged_captions(url: str) -> str | None:
-    """The staged caption file of a transcript-only item, if it holds a usable transcript.
-
-    An unusable one (empty, or a format the parser can't read) is deleted, so the
-    transcript job can't pick it up instead of the Whisper audio staged in its place.
-    """
-    path = find_subtitle_file(transcript_staging_base(url))
-    if path is None:
-        return None
-    if parse_subtitle_file(path):
-        return path
-    logger.warning(f'Staged captions at {path} hold no usable transcript; discarding them')
-    with contextlib.suppress(OSError):
-        os.remove(path)
-    return None
+    return usable_subtitle_file(transcript_staging_base(url))
 
 
 def _warn_unless_english_audio(url: str, info: dict) -> None:

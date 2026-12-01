@@ -6,6 +6,7 @@ Returns segments as (start_seconds, end_seconds, text) tuples,
 matching the same format as whisper output for seamless integration.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -177,3 +178,20 @@ def parse_subtitle_file(file_path: str) -> list[tuple[float, float, str]]:
     else:
         logger.warning(f'Unsupported subtitle format: {file_path}')
         return []
+
+
+def usable_subtitle_file(base_path: str) -> str | None:
+    """The subtitle file beside `base_path`, if it holds a usable transcript.
+
+    An unusable one (empty, or a format the parser can't read) is deleted, so the
+    transcript job can't pick it up instead of falling back to Whisper.
+    """
+    path = find_subtitle_file(base_path)
+    if path is None:
+        return None
+    if parse_subtitle_file(path):
+        return path
+    logger.warning(f'Subtitles at {path} hold no usable transcript; discarding them')
+    with contextlib.suppress(OSError):
+        os.remove(path)
+    return None
