@@ -3,7 +3,8 @@
 Two rules hold throughout:
 - Imported rows (seeded from `playback_state`) say *that* and *when* something was played,
   never for how long. They count as plays — the calendar, streaks, rewatches, share of
-  library — and are left out of every figure measured in time.
+  library — and are left out of every figure measured in time. One stands for `plays`
+  plays, so per-item and all-time totals sum that column; per-day figures count it once.
 - Days, weeks and hours are the user's local ones (`HistoryScope.tz`).
 
 No caching, unlike `repositories/stats.py`: these are indexed single-user queries, and a
@@ -29,8 +30,14 @@ from models import (
     TaskStatus,
     User,
 )
-from repositories.play_history import HistoryScope, available_media_ids, serialize_session
+from repositories.play_history import (
+    HistoryScope,
+    available_media_ids,
+    history_search_condition,
+    serialize_session,
+)
 
+CALENDAR_DEFAULT_DAYS = 365
 DAY_WINDOW = 90
 WEEK_WINDOW = 52
 ON_THIS_DAY_YEARS = (1, 2, 3)
@@ -129,11 +136,27 @@ async def over_time(scope: HistoryScope, granularity: str) -> dict:
     return {'granularity': granularity, 'periods': periods}
 
 
-async def calendar(scope: HistoryScope) -> dict:
-    """Plays per local day over the last 365 days, imported plays included."""
+async def calendar(
+    scope: HistoryScope,
+    *,
+    start: date | None = None,
+    end: date | None = None,
+    query: str | None = None,
+) -> dict:
+    """Plays per local day from `start` to `end` inclusive, imported plays included.
+
+    `end` defaults to today and never passes it; `start` defaults to 364 days before `end`.
+    With `query`, only matching plays count. `first_date` is the earliest day with a
+    counted play at any time, so a client knows how far back paging can go.
+    """
     today = today_in(scope.tz)
-    start = today - timedelta(days=364)
+    end = min(end or today, today)
+    start = start or end - timedelta(days=CALENDAR_DEFAULT_DAYS - 1)
     start_utc, _ = day_bounds_utc(scope.tz, start)
+    _, end_utc = day_bounds_utc(scope.tz, end)
+    conditions = scope.conditions()
+    if query:
+        conditions.append(history_search_condition(query))
     day = func.date_trunc('day', local_ts(PlaySession.started_at, scope.tz))
     async with db.get_async_session() as session:
         rows = (
@@ -143,11 +166,18 @@ async def calendar(scope: HistoryScope) -> dict:
                     func.count(),
                     func.sum(case((PlaySession.imported, 0), else_=PlaySession.listened_seconds)),
                 )
-                .where(*scope.conditions(), PlaySession.started_at >= start_utc)
+                .where(
+                    *conditions,
+                    PlaySession.started_at >= start_utc,
+                    PlaySession.started_at < end_utc,
+                )
                 .group_by('day')
                 .order_by('day')
             )
         ).all()
+        first = (
+            await session.execute(select(func.min(PlaySession.started_at)).where(*conditions))
+        ).scalar()
     data = [
         {'date': d.date().isoformat(), 'count': int(n), 'seconds': float(s or 0)}
         for d, n, s in rows
@@ -157,7 +187,8 @@ async def calendar(scope: HistoryScope) -> dict:
         'max_count': max((d['count'] for d in data), default=0),
         'total_days_active': len(data),
         'start_date': start.isoformat(),
-        'end_date': today.isoformat(),
+        'end_date': end.isoformat(),
+        'first_date': to_local(first, scope.tz).date().isoformat() if first else None,
     }
 
 
@@ -232,7 +263,7 @@ async def summary(scope: HistoryScope, *, is_admin: bool = False) -> dict:
                     func.coalesce(
                         func.sum(case((timed, PlaySession.listened_seconds), else_=0)), 0
                     ),
-                    func.count(),
+                    func.coalesce(func.sum(PlaySession.plays), 0),
                     func.count(case((timed, 1))),
                     func.count(case((and_(timed, PlaySession.completed), 1))),
                     func.avg(
@@ -370,13 +401,14 @@ async def top(scope: HistoryScope, *, limit: int = 10, is_admin: bool = False) -
                 .limit(limit)
             )
         ).all()
+        plays = func.sum(PlaySession.plays)
         rewatch_rows = (
             await session.execute(
-                select(*item_columns, seconds.label('seconds'), func.count().label('plays'))
+                select(*item_columns, seconds.label('seconds'), plays.label('plays'))
                 .where(*scope.conditions())
                 .group_by(item_key)
-                .having(func.count() >= 2)
-                .order_by(func.count().desc(), seconds.desc(), func.max(PlaySession.title))
+                .having(plays >= 2)
+                .order_by(plays.desc(), seconds.desc(), func.max(PlaySession.title))
                 .limit(limit)
             )
         ).all()

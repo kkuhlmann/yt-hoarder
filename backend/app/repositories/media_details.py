@@ -175,7 +175,7 @@ def play_counts_subquery(user_id: int):
     return (
         sa_select(
             PlaySession.media_details_id.label('media_details_id'),
-            func.count().label('play_count'),
+            func.sum(PlaySession.plays).label('play_count'),
         )
         .where(PlaySession.user_id == user_id, PlaySession.media_details_id.is_not(None))
         .group_by(PlaySession.media_details_id)
@@ -524,7 +524,7 @@ def _unpack_joined_results(result, has_playback_join: bool) -> tuple[list, dict[
     """Unpack query results, handling the different shapes from add_columns JOIN vs plain query.
 
     Returns (records, playback_from_join) where playback_from_join maps
-    media_id -> {playback_position, last_accessed, access_count, play_count}.
+    media_id -> {playback_position, last_accessed, play_count}.
     """
     if has_playback_join:
         rows = result.unique().all()
@@ -533,8 +533,7 @@ def _unpack_joined_results(result, has_playback_join: bool) -> tuple[list, dict[
             row[0].id: {
                 'playback_position': row[1],
                 'last_accessed': row[2],
-                'access_count': row[3],
-                'play_count': row[4],
+                'play_count': row[3],
             }
             for row in rows
         }
@@ -561,7 +560,6 @@ def _serialize_media_record(
     record_dict['last_accessed'] = (
         playback_data['last_accessed'].isoformat() if playback_data.get('last_accessed') else None
     )
-    record_dict['access_count'] = playback_data.get('access_count') or 0
     record_dict['play_count'] = playback_data.get('play_count') or 0
 
     # Add joined task record data for real-time progress
@@ -1202,7 +1200,7 @@ async def transfer_ownership(media_details_id: int, new_owner_id: int) -> bool:
         return True
 
 
-_PLAYBACK_SORT_FIELDS = {'last_accessed', 'access_count', 'playback_position'}
+_PLAYBACK_SORT_FIELDS = {'last_accessed', 'playback_position'}
 
 
 def _order_media(stmt, sort_by, sort_direction, ps_alias, plays_alias, rating_alias):
@@ -1320,7 +1318,6 @@ async def get_all_media_details(
             stmt = stmt.add_columns(
                 ps_alias.c.playback_position,
                 ps_alias.c.last_accessed,
-                ps_alias.c.access_count,
                 func.coalesce(plays_alias.c.play_count, 0),
             )
 

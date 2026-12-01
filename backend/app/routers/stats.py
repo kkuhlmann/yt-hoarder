@@ -114,10 +114,15 @@ async def get_engagement_stats(
     channel: str | None = Query(default=None),
     playlist_id: int | None = Depends(checked_playlist_id),
     effective_user_id: int | None = Depends(get_effective_user_id),
+    viewer_id: int = Depends(get_required_user_id),
 ):
-    """Get engagement data: most replayed and top channels."""
+    """The caller's most-played items and channels, counted from their play history.
+
+    Plays are always the caller's own, admin view included: play history is personal.
+    Admin view widens only which media are in scope.
+    """
     return await stats_repo.get_engagement_stats(
-        channel=channel, playlist_id=playlist_id, user_id=effective_user_id
+        viewer_id, channel=channel, playlist_id=playlist_id, user_id=effective_user_id
     )
 
 

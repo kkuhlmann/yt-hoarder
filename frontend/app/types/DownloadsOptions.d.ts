@@ -37,7 +37,6 @@ export type Download = {
   thumbnail_path?: string
   playback_position?: number
   last_accessed?: string
-  access_count?: number
   /** Times the viewer has played it, from their play history. */
   play_count?: number
   status?: string

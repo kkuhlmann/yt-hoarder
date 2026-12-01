@@ -562,14 +562,13 @@ def _apply_media_sort(stmt, sort_by: str, sort_direction: str):
 
 
 async def _fetch_playback_state(session, media_ids: list[int], user_id: int) -> dict[int, dict]:
-    """Per-user playback position, last-accessed, access count and play count for a page."""
+    """Per-user playback position, last-accessed and play count for a page."""
     if not media_ids:
         return {}
     stmt = select(
         PlaybackState.media_details_id,
         PlaybackState.playback_position,
         PlaybackState.last_accessed,
-        PlaybackState.access_count,
     ).where(
         and_(
             PlaybackState.user_id == user_id,
@@ -581,12 +580,11 @@ async def _fetch_playback_state(session, media_ids: list[int], user_id: int) -> 
         row.media_details_id: {
             'playback_position': row.playback_position,
             'last_accessed': row.last_accessed,
-            'access_count': row.access_count,
         }
         for row in result
     }
     counts = await session.execute(
-        select(PlaySession.media_details_id, func.count())
+        select(PlaySession.media_details_id, func.sum(PlaySession.plays))
         .where(PlaySession.user_id == user_id, PlaySession.media_details_id.in_(media_ids))
         .group_by(PlaySession.media_details_id)
     )

@@ -1,7 +1,7 @@
 """Router tests for /history: recording sessions, browsing them, pausing and clearing."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, update
@@ -246,3 +246,110 @@ def test_stats_endpoints_answer(authenticated_client):
     resp = authenticated_client.get('/history/over-time', params={'granularity': 'week'})
     assert resp.status_code == 200
     assert len(resp.json()['periods']) == 52
+
+
+def _old_play(day: date, *, title='Old video', channel='Old channel'):
+    """A play long enough ago that recording would refuse it."""
+    started = datetime.combine(day, time(12))
+    with db.get_sync_session() as session:
+        user_id = session.execute(select(User.id)).scalar_one()
+        session.add(
+            PlaySession(
+                session_uuid=uuid.uuid4(),
+                user_id=user_id,
+                title=title,
+                channel=channel,
+                media_type=MediaType.VIDEO,
+                started_at=started,
+                ended_at=started + timedelta(minutes=5),
+                listened_seconds=300,
+                media_seconds=300,
+                source='library',
+            )
+        )
+        session.commit()
+
+
+def _calendar(client, **params):
+    resp = client.get('/history/calendar', params=params)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def test_calendar_narrows_to_search(authenticated_client):
+    _record(authenticated_client, _body(media_id=1))
+    _record(authenticated_client, _body(media_id=2))
+
+    assert [d['count'] for d in _calendar(authenticated_client)['data']] == [2]
+    matching = _calendar(authenticated_client, q='remastered')
+    assert [d['count'] for d in matching['data']] == [1]
+    assert matching['max_count'] == 1
+
+    nothing = _calendar(authenticated_client, q='nothing like this')
+    assert nothing['data'] == []
+    assert nothing['max_count'] == 0
+    assert nothing['first_date'] is None
+    assert _calendar(authenticated_client, q='&&')['data'] == []
+
+
+def test_calendar_pages_back(authenticated_client):
+    today = datetime.now(UTC).date()
+    old_day = today - timedelta(days=730)
+    _old_play(old_day)
+    _record(authenticated_client, _body())
+
+    latest = _calendar(authenticated_client)
+    assert [d['date'] for d in latest['data']] == [today.isoformat()]
+    assert latest['first_date'] == old_day.isoformat()
+    assert latest['end_date'] == today.isoformat()
+
+    window = _calendar(
+        authenticated_client,
+        start=(old_day - timedelta(days=100)).isoformat(),
+        end=(old_day + timedelta(days=100)).isoformat(),
+    )
+    assert [d['date'] for d in window['data']] == [old_day.isoformat()]
+    assert window['start_date'] == (old_day - timedelta(days=100)).isoformat()
+
+    future = _calendar(authenticated_client, end=(today + timedelta(days=30)).isoformat())
+    assert future['end_date'] == today.isoformat()
+
+
+def test_calendar_first_date_follows_search(authenticated_client):
+    old_day = datetime.now(UTC).date() - timedelta(days=500)
+    _old_play(old_day, title='Ancient remastered upload')
+    _record(authenticated_client, _body(media_id=1))
+
+    assert _calendar(authenticated_client, q='remastered')['first_date'] == old_day.isoformat()
+    assert _calendar(authenticated_client, q='rick')['first_date'] is not None
+    assert (
+        _calendar(authenticated_client, q='official')['first_date']
+        == datetime.now(UTC).date().isoformat()
+    )
+
+
+def test_calendar_rejects_bad_ranges(authenticated_client):
+    today = datetime.now(UTC).date()
+
+    def status_of(**params):
+        return authenticated_client.get('/history/calendar', params=params).status_code
+
+    assert status_of(start=today.isoformat(), end=(today - timedelta(days=1)).isoformat()) == 422
+    assert status_of(start=(today - timedelta(days=400)).isoformat()) == 422
+    assert status_of(start=(today - timedelta(days=370)).isoformat()) == 200
+
+
+def test_day_narrows_to_search(authenticated_client):
+    _record(authenticated_client, _body(media_id=1, listened=100.0))
+    _record(authenticated_client, _body(media_id=2, listened=200.0))
+
+    day = authenticated_client.get('/history/day', params=_today_params(q='remastered')).json()
+    assert [s['channel'] for s in day['sessions']] == ['MusRest']
+    assert day['listened_seconds'] == 200.0
+
+    everything = authenticated_client.get('/history/day', params=_today_params()).json()
+    assert len(everything['sessions']) == 2
+    assert (
+        authenticated_client.get('/history/day', params=_today_params(q='&&')).json()['sessions']
+        == []
+    )

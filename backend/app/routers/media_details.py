@@ -186,7 +186,6 @@ async def get_one_media_details(
     ps = await ps_repo.get_playback_state(user_id, id)
     result['playback_position'] = ps.playback_position if ps else None
     result['last_accessed'] = ps.last_accessed.isoformat() if ps and ps.last_accessed else None
-    result['access_count'] = ps.access_count if ps else 0
     result['play_count'] = await history_repo.get_play_count(user_id, id)
 
     ratings = await ratings_repo.get_ratings_for_media_ids(user_id, [id])
@@ -211,9 +210,9 @@ async def get_media_transcript(
     `media.playable` says whether the app holds a file it can stream from
     `/media/{id}`; when it doesn't (transcript-only items, deleted media that kept its
     transcript), `youtube_id` is the video to embed instead, or null for a source that
-    isn't YouTube. `media.rating`, `media.access_count`, `media.play_count` (plays in the
-    caller's history) and `media.playback_position` (where the caller left off, null if
-    never played) are the caller's own.
+    isn't YouTube. `media.rating`, `media.play_count` (plays in the caller's history) and
+    `media.playback_position` (where the caller left off, null if never played) are the
+    caller's own.
     `media.transcript_task_status` / `transcript_task_progress` describe the latest
     transcription job, null if none ran; with `owner_id` they say whether the caller may
     start one (owner or admin, via `POST /media-details/transcripts/{id}/create`).
@@ -241,7 +240,6 @@ async def get_media_transcript(
             'thumbnail_path': media_details.thumbnail_path,
             'playable': playable,
             'rating': ratings.get(media_details.id),
-            'access_count': playback.access_count if playback else 0,
             'play_count': await history_repo.get_play_count(user_id, media_details.id),
             'playback_position': playback.playback_position if playback else None,
             'owner_id': media_details.owner_id,
@@ -355,18 +353,6 @@ async def update_playback_state(
         dt = update_data['last_accessed']
         if dt.tzinfo is not None:
             update_data['last_accessed'] = dt.astimezone(UTC).replace(tzinfo=None)
-
-        # Debounced access_count increment: only count once per play session.
-        # The player PATCHes every 5s, so we only increment when the previous
-        # last_accessed is None or more than 60 seconds old.
-        existing_ps = await ps_repo.get_playback_state(user_id, id)
-        existing_last = existing_ps.last_accessed if existing_ps else None
-        if (
-            existing_last is None
-            or (update_data['last_accessed'] - existing_last).total_seconds() > 60
-        ):
-            existing_count = existing_ps.access_count if existing_ps else 0
-            update_data['access_count'] = existing_count + 1
 
     return await ps_repo.upsert_playback_state(user_id, id, update_data)
 

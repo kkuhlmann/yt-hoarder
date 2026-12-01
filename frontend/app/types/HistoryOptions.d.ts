@@ -67,6 +67,8 @@ export interface PlayCalendar {
   total_days_active: number
   start_date: string
   end_date: string
+  /** Earliest day with a counted play at any time; null when there is none. */
+  first_date: string | null
 }
 
 export interface RhythmCell {

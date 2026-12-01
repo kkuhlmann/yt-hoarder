@@ -221,10 +221,23 @@ stays the resume position; nothing about history may change it.
 - **History is never pooled.** Every `/history` route takes `get_required_user_id`, never
   `get_effective_user_id`, and nothing is cached: these are cheap indexed single-user queries, and a
   figure lagging a play by the stats cache's five minutes looks broken.
+- **`/history/calendar` pages and searches.** It takes `start`/`end` (at most 371 days, the
+  desktop grid widened back to a Sunday; `end` clamps to today) and the `/history/search` query `q`,
+  which `/history/day` takes too. Both go through `history_search_condition`, where a query of only
+  `&&`/`||` matches nothing. `first_date` is the earliest matching play at any time, so the client
+  knows when to stop paging back. `q` is a parameter rather than part of `HistoryScope`, because the
+  scope also feeds summary, top and rhythm, which a search must not narrow.
 - **Imported rows have dates but no time.** The migration seeds one per `playback_state` row with a
   `last_accessed`. They count as plays (calendar, streaks, rewatches, share of library played,
   watched folders, `play_count`), and every figure measured in time filters `imported = false`.
-  `access_count` was not carried over, because it counts resumes, not plays.
+- **A row stands for `plays` plays**: 1, except an imported row, which carries the item's old
+  `access_count` (debounced to one per play session). Per-item and all-time totals — `play_count`,
+  rewatches, the summary's all-time plays, Stats' Most Played — **sum `plays`, never `count(*)`**.
+  Per-day figures (calendar, streaks, week/month/year totals, watched folders) count rows, since an
+  imported row has one date and stacking its plays there would invent a busy day.
+  `playback_state.access_count` is gone (`drop_playback_access_count`): history is the only play
+  counter. Most Played (`/stats/engagement`) therefore reads the caller's history even in admin view;
+  admin view widens only which media are in scope.
 - **Days are the viewer's own.** Timestamps are naive UTC. Buckets convert in SQL with
   `local_ts(col, tz)` (`timezone(tz, timezone('UTC', col))`). Day, month and year *ranges* are
   computed in Python by `local_time.local_bounds_utc`, which handles DST days, and compared against

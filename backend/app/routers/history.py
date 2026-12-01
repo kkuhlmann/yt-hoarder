@@ -11,6 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from dependencies import checked_tz, get_required_user_id
+from local_time import today_in
 from repositories import play_history as history_repo
 from repositories import play_history_stats as history_stats
 from repositories.play_history import HistoryScope
@@ -18,6 +19,10 @@ from routers.stats import checked_playlist_id
 from schemas import PlaySessionUpsert
 
 router = APIRouter()
+
+# 53 weeks: a year-wide grid widened back to the Sunday its first week starts on.
+MAX_CALENDAR_DAYS = 371
+SearchQuery = Query(default=None, min_length=1, max_length=200)
 
 
 def history_scope(
@@ -54,10 +59,14 @@ async def record_session(
 async def get_day(
     request: Request,
     day: date = Query(alias='date'),
+    q: str | None = SearchQuery,
     scope: HistoryScope = Depends(history_scope),
 ):
-    """Every play that started on one local day, oldest first."""
-    return await history_repo.sessions_for_day(scope, day, is_admin=request.state.is_admin)
+    """Every play that started on one local day, oldest first.
+
+    With `q`, only the plays matching it, in the syntax of `/history/search`.
+    """
+    return await history_repo.sessions_for_day(scope, day, query=q, is_admin=request.state.is_admin)
 
 
 @router.get('/search')
@@ -88,8 +97,28 @@ async def get_over_time(
 
 
 @router.get('/calendar')
-async def get_calendar(scope: HistoryScope = Depends(history_scope)):
-    return await history_stats.calendar(scope)
+async def get_calendar(
+    start: date | None = None,
+    end: date | None = None,
+    q: str | None = SearchQuery,
+    scope: HistoryScope = Depends(history_scope),
+):
+    """Plays per local day from `start` to `end` (default: the year up to today).
+
+    With `q`, only plays matching it, in the syntax of `/history/search`. `first_date` is
+    the earliest day with such a play at any time, or null when there is none.
+    """
+    last = min(end or today_in(scope.tz), today_in(scope.tz))
+    if start and start > last:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail='start is after end'
+        )
+    if start and (last - start).days + 1 > MAX_CALENDAR_DAYS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f'At most {MAX_CALENDAR_DAYS} days at a time',
+        )
+    return await history_stats.calendar(scope, start=start, end=end, query=q)
 
 
 @router.get('/rhythm')

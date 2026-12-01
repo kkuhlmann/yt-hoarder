@@ -771,8 +771,7 @@ class MediaRating(SQLModel, table=True):
 class PlaybackState(SQLModel, table=True):
     """Per-user playback state for media items.
 
-    Each user gets independent playback position, last_accessed, and access_count
-    per media item. This replaces the old fields that lived directly on MediaDetails,
+    Each user gets independent playback position and last_accessed per media item. This replaces the old fields that lived directly on MediaDetails,
     which caused all users sharing a media item to share the same playback position.
     """
 
@@ -788,7 +787,6 @@ class PlaybackState(SQLModel, table=True):
     media_details_id: int = Field(foreign_key='media_details.id', ondelete='CASCADE')
     playback_position: float | None = None
     last_accessed: datetime | None = None
-    access_count: int = Field(default=0)
 
 
 class PlaySession(SQLModel, table=True):
@@ -800,7 +798,10 @@ class PlaySession(SQLModel, table=True):
     outlives a hard delete (media id goes NULL) or a revoked share.
 
     `imported` rows were seeded from `playback_state` when history was introduced: they mark
-    that an item was played, and when it last was, but carry no listening time at all.
+    that an item was played, and when it last was, but carry no listening time at all. Such a
+    row stands for `plays` plays (the item's open count before history existed); every other
+    row is one play. Per-item and all-time play totals sum `plays`; per-day figures count rows,
+    since an imported row has only the one date.
     """
 
     __tablename__ = 'play_sessions'
@@ -837,6 +838,7 @@ class PlaySession(SQLModel, table=True):
     device: str | None = Field(default=None, max_length=10)
     offline: bool = Field(default=False)
     imported: bool = Field(default=False)
+    plays: int = Field(default=1)
 
 
 # Default settings values - used for reset functionality

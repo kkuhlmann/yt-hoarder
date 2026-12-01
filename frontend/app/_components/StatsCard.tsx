@@ -28,7 +28,7 @@ const NAV_SECTIONS: NavSection[] = [
   { id: "history", label: "History" },
   { id: "rhythm", label: "Rhythm" },
   { id: "top-listening", label: "Most Played" },
-  { id: "engagement", label: "Most Opened" },
+  { id: "engagement", label: "Most Played" },
   { id: "storage", label: "Storage" },
   { id: "downloads", label: "Downloads" },
   { id: "activity", label: "Activity" },
@@ -105,7 +105,6 @@ export function StatsCard({ onPlayMedia }: { onPlayMedia: (mediaId: number) => v
           isMobile={isMobile}
         />
         <HistorySection
-          calendar={listening.calendar}
           filter={filter}
           isMobile={isMobile}
           onPlay={onPlayMedia}

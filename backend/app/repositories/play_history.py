@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import and_, case, delete, func, or_, update
+from sqlalchemy import and_, case, delete, false, func, or_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import select
 
@@ -179,6 +179,7 @@ async def upsert_session(
             device=body.device,
             offline=body.offline,
             imported=False,
+            plays=1,
         )
         current = PlaySession.__table__.c
         new = stmt.excluded
@@ -213,9 +214,7 @@ async def get_play_count(user_id: int, media_details_id: int) -> int:
     async with db.get_async_session() as session:
         return (
             await session.execute(
-                select(func.count())
-                .select_from(PlaySession)
-                .where(
+                select(func.coalesce(func.sum(PlaySession.plays), 0)).where(
                     PlaySession.user_id == user_id,
                     PlaySession.media_details_id == media_details_id,
                 )
@@ -274,21 +273,36 @@ async def _serialize_all(session, plays: list[PlaySession], scope: HistoryScope,
     return [serialize_session(p, available) for p in plays]
 
 
-async def sessions_for_day(scope: HistoryScope, day: date, *, is_admin: bool = False) -> dict:
-    """Every play that started on one local day, in the order they happened."""
+def history_search_condition(query: str):
+    """Snapshot title or channel matches `query`, with the library's `&&` / `||` syntax.
+
+    A query of nothing but operators matches nothing, rather than everything.
+    """
+    condition = build_search_condition(query, columns=(PlaySession.title, PlaySession.channel))
+    return false() if condition is None else condition
+
+
+async def sessions_for_day(
+    scope: HistoryScope, day: date, *, query: str | None = None, is_admin: bool = False
+) -> dict:
+    """Every play that started on one local day, in the order they happened.
+
+    With `query`, only the plays matching it.
+    """
     start, end = day_bounds_utc(scope.tz, day)
+    conditions = [
+        *scope.conditions(),
+        PlaySession.started_at >= start,
+        PlaySession.started_at < end,
+    ]
+    if query:
+        conditions.append(history_search_condition(query))
     async with db.get_async_session() as session:
         plays = list(
             (
                 await session.execute(
                     select(PlaySession)
-                    .where(
-                        and_(
-                            *scope.conditions(),
-                            PlaySession.started_at >= start,
-                            PlaySession.started_at < end,
-                        )
-                    )
+                    .where(and_(*conditions))
                     .order_by(PlaySession.started_at.asc(), PlaySession.id.asc())
                     .limit(DAY_SESSION_LIMIT)
                 )
@@ -316,10 +330,7 @@ async def search_sessions(
 
     Same `&&` / `||` syntax as the library search box.
     """
-    condition = build_search_condition(query, columns=(PlaySession.title, PlaySession.channel))
-    if condition is None:
-        return {'total': 0, 'page': page, 'page_count': 0, 'sessions': []}
-    conditions = [*scope.conditions(), condition]
+    conditions = [*scope.conditions(), history_search_condition(query)]
     async with db.get_async_session() as session:
         total = (
             await session.execute(

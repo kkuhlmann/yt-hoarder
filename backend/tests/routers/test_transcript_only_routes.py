@@ -260,7 +260,7 @@ def test_the_transcript_reads_in_playback_order(authenticated_client):
     assert body['youtube_id'] == 'routesOnly1'
     assert body['media']['playable'] is False
     assert body['media']['rating'] is None
-    assert body['media']['access_count'] == 0
+    assert body['media']['play_count'] == 0
     assert body['media']['playback_position'] is None
     assert body['media']['owner_id'] == _user_id(authenticated_client)
     assert body['media']['transcript_task_status'] is None
@@ -608,7 +608,6 @@ def test_watching_in_the_viewer_shows_as_last_watched(authenticated_client):
     (row,) = [r for r in rows if r['id'] == md.id]
     assert row['last_accessed'] is not None
     assert row['playback_position'] == 42.0
-    assert row['access_count'] == 1
     # And the viewer reads it back to resume from.
     transcript = authenticated_client.get(f'/media-details/{md.id}/transcript').json()
     assert transcript['media']['playback_position'] == 42.0

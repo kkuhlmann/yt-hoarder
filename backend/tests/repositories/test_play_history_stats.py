@@ -39,6 +39,7 @@ def _play(
     channel='Rick Astley',
     title='Song',
     completed=False,
+    plays=1,
 ):
     with db.sync_session() as session:
         session.add(
@@ -56,6 +57,7 @@ def _play(
                 completed=completed,
                 source='imported' if imported else 'library',
                 imported=imported,
+                plays=plays,
             )
         )
 
@@ -113,6 +115,22 @@ async def test_imported_rows_count_as_plays_but_not_time(test_database):
 
     calendar = await stats.calendar(SCOPE)
     assert sum(d['count'] for d in calendar['data']) == 2
+
+
+async def test_an_imported_rows_plays_count_in_totals_but_once_per_day(test_database):
+    _setup(test_database)
+    now = _now()
+    _play(now - timedelta(hours=1))
+    _play(now - timedelta(days=40), imported=True, plays=5)
+
+    summary = await stats.summary(SCOPE)
+    assert summary['totals']['all']['plays'] == 6
+
+    top = await stats.top(SCOPE)
+    assert [(r['media_details_id'], r['plays']) for r in top['rewatched']] == [(1, 6)]
+
+    calendar = await stats.calendar(SCOPE)
+    assert sorted(d['count'] for d in calendar['data']) == [1, 1]
 
 
 async def test_days_are_the_users_local_days(test_database):

@@ -221,7 +221,7 @@ To configure the Compose files by hand instead of running `setup.sh`, see
 | **Clips** | Manage clips created from your media, including those cut straight from YouTube for transcript-only and stream-only items |
 | **Playlists** | Create and order playlists, play them through, and create clips from any track |
 | **Tasks** | Monitor active downloads and transcription jobs. A submitted URL appears as **Resolving**, then **Queued** with the real title. Unreleased videos (live streams, upcoming premieres, post-live processing) appear as **Not Released**; subscriptions retry them automatically, one-off downloads must be re-added once the video airs. A task awaiting an automatic retry shows what failed and when it will retry (`HTTP 403 (3/20): Retries in 4m`) |
-| **Stats** | Your listening (see [Play history](#play-history)), storage on disk and transcripts' space in the database (text vs embeddings, by channel), download trends, transcription coverage, and engagement metrics |
+| **Stats** | Your listening (see [Play history](#play-history)), storage on disk and transcripts' space in the database (text vs embeddings, by channel), download trends, transcription coverage, and your most played items and channels |
 | **Settings** | Runtime configuration (admin only) |
 
 ### Download options
@@ -285,7 +285,10 @@ the device and sent once you are back online.
   current and longest streak, the hours you usually listen at, your most played items, channels and
   tags, and what you played on this day in earlier years. The **History** panel lists every play for
   a day: pick one on the calendar or with the date picker, or search everything you have ever played
-  by title or channel. History is personal: an admin's all-users view does not show anyone else's.
+  by title or channel. The calendar shows a year at a time (13 weeks on a phone); its ‹ › arrows step
+  back through earlier listening. While you search, it lights up only the days with matching plays,
+  and picking a day lists just that day's matches. History is personal: an admin's all-users view
+  does not show anyone else's.
 - **Downloads** can sort by **Plays**, filter to **Never played** (under **Filters**), and group into
   **Watched date** folders, by year, month and day. Days follow your device's time zone.
 - **Keep play history stats** in your account menu (the menu under your username) turns recording
@@ -293,7 +296,8 @@ the device and sent once you are back online.
   at the bottom of the History panel. Resume positions are separate and are kept either way.
 
 History started the day this feature arrived. Anything you had played before then is listed once,
-on the day you last played it, without a listening time.
+on the day you last played it, without a listening time. Its play count still includes every time
+you had opened it before, so **Plays** and **Most Played** show the whole total.
 
 ### Transcripts
 

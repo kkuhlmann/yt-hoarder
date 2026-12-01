@@ -17,10 +17,10 @@ from models import (
     MediaAccess,
     MediaDetails,
     MediaType,
-    PlaybackState,
     Playlist,
     PlaylistAccess,
     PlaylistMedia,
+    PlaySession,
     Subscription,
     SubscriptionAccess,
     TaskRecord,
@@ -1066,89 +1066,77 @@ async def get_transcript_storage_stats(
     return result
 
 
-async def _query_most_replayed(session, f: ResolvedFilters) -> list[dict]:
-    """Top 15 media by total access_count across PlaybackState."""
-    total_access = func.sum(PlaybackState.access_count).label('total_access')
+def _viewer_plays(f: ResolvedFilters, viewer_id: int, *columns):
+    """Sum of the viewer's own plays, grouped by `columns`, over COMPLETE media in scope.
+
+    Read from play history, so always the viewer's alone: an admin's all-users view does not
+    pool other people's history.
+    """
+    plays = func.sum(PlaySession.plays)
     stmt = (
-        select(
-            MediaDetails.id,
-            MediaDetails.title,
-            MediaDetails.channel,
-            MediaDetails.media_type,
-            total_access,
-            MediaDetails.duration,
-        )
-        .join(PlaybackState, MediaDetails.id == PlaybackState.media_details_id)
-        .where(MediaDetails.status == TaskStatus.COMPLETE)
-        .group_by(MediaDetails.id)
-        .having(func.sum(PlaybackState.access_count) > 0)
-        .order_by(total_access.desc())
+        select(*columns, plays.label('plays'))
+        .select_from(PlaySession)
+        .join(MediaDetails, MediaDetails.id == PlaySession.media_details_id)
+        .where(PlaySession.user_id == viewer_id, MediaDetails.status == TaskStatus.COMPLETE)
+        .group_by(*columns)
+        .order_by(plays.desc(), *columns)
         .limit(15)
     )
-    if f.user_id is not None:
-        stmt = stmt.where(PlaybackState.user_id == f.user_id)
-    stmt = _apply_media_filters(stmt, **f.media_kw)
+    return _apply_media_filters(stmt, **f.media_kw)
+
+
+async def _query_most_replayed(session, f: ResolvedFilters, viewer_id: int) -> list[dict]:
+    stmt = _viewer_plays(
+        f,
+        viewer_id,
+        MediaDetails.id,
+        MediaDetails.title,
+        MediaDetails.channel,
+        MediaDetails.media_type,
+        MediaDetails.duration,
+    )
     rows = (await session.execute(stmt)).all()
     return [
         {
-            'id': r[0],
-            'title': r[1],
-            'channel': r[2],
-            'media_type': r[3].value if hasattr(r[3], 'value') else r[3],
-            'access_count': int(r[4]),
-            'duration': r[5],
+            'id': r.id,
+            'title': r.title,
+            'channel': r.channel,
+            'media_type': r.media_type.value if hasattr(r.media_type, 'value') else r.media_type,
+            'plays': int(r.plays),
+            'duration': r.duration,
         }
         for r in rows
     ]
 
 
-async def _query_top_channels(session, f: ResolvedFilters) -> list[dict]:
-    """Top 15 channels by total play count across PlaybackState."""
-    stmt = (
-        select(
-            MediaDetails.channel,
-            func.sum(PlaybackState.access_count).label('total_plays'),
-        )
-        .join(PlaybackState, MediaDetails.id == PlaybackState.media_details_id)
-        .where(MediaDetails.status == TaskStatus.COMPLETE, MediaDetails.channel.isnot(None))
-        .group_by(MediaDetails.channel)
-        .having(func.sum(PlaybackState.access_count) > 0)
-        .order_by(func.sum(PlaybackState.access_count).desc())
-        .limit(15)
-    )
-    if f.user_id is not None:
-        stmt = stmt.where(PlaybackState.user_id == f.user_id)
-    stmt = _apply_media_filters(stmt, **f.media_kw)
+async def _query_top_channels(session, f: ResolvedFilters, viewer_id: int) -> list[dict]:
+    stmt = _viewer_plays(f, viewer_id, MediaDetails.channel).where(MediaDetails.channel.isnot(None))
     rows = (await session.execute(stmt)).all()
-    return [{'channel': r[0], 'total_plays': int(r[1])} for r in rows]
+    return [{'channel': r.channel, 'total_plays': int(r.plays)} for r in rows]
 
 
 async def get_engagement_stats(
+    viewer_id: int,
     channel: str | None = None,
     playlist_id: int | None = None,
     user_id: int | None = None,
 ) -> dict:
-    """Get engagement data: most replayed media and top channels by play count."""
-    cache_key = _make_cache_key('engagement_stats', channel, playlist_id, user_id)
-    cached = _get_cached(cache_key)
-    if cached is not None:
-        return cached
+    """The viewer's most-played items and channels, from their play history.
 
+    `user_id` scopes the media (None is the admin all-users view); the plays are always
+    `viewer_id`'s. Not cached, like every history figure: a count that lags a play by the
+    cache's five minutes looks broken.
+    """
     async with db.get_async_session() as session:
         f = await _resolve_filters(
             session, channel=channel, playlist_id=playlist_id, user_id=user_id
         )
         if f is None:
-            result = _empty_engagement_stats()
-            _set_cached(cache_key, result)
-            return result
-
-        most_replayed = await _query_most_replayed(session, f)
-        top_channels = await _query_top_channels(session, f)
-
-    result = {'most_replayed': most_replayed, 'top_channels': top_channels}
-    _set_cached(cache_key, result)
-    return result
+            return _empty_engagement_stats()
+        return {
+            'most_replayed': await _query_most_replayed(session, f, viewer_id),
+            'top_channels': await _query_top_channels(session, f, viewer_id),
+        }
 
 
 async def get_clips_stats(

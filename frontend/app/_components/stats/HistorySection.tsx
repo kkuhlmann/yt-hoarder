@@ -30,7 +30,7 @@ import type {
   PlaySessionRecord,
 } from "@/app/types/HistoryOptions"
 import type { StatsFilter } from "@/app/types/StatsOptions"
-import { CalendarHeatmap } from "./CalendarHeatmap"
+import { CalendarHeatmap, heatmapRange } from "./CalendarHeatmap"
 import { formatListenTime } from "./format"
 import { fromUtc, PlaySessionRow } from "./PlaySessionRow"
 import { StatsPanel } from "./StatsPanel"
@@ -38,6 +38,9 @@ import { historyParams } from "./usePlayHistoryStats"
 
 const SEARCH_MIN_LENGTH = 3
 const SEARCH_PAGE_SIZE = 50
+// One window's width, so paging keeps each column on the same weekday.
+const DESKTOP_STEP_DAYS = 364
+const MOBILE_STEP_DAYS = 91
 
 function shiftDay(dateKey: string, days: number): string {
   const date = parseDateKey(dateKey)
@@ -66,14 +69,23 @@ function groupByDay(sessions: PlaySessionRecord[]): [string, PlaySessionRecord[]
   return [...groups.entries()]
 }
 
+/** "Nov 2025 – Nov 2026": the months a heatmap window spans. */
+function rangeLabel(startKey: string, endKey: string): string {
+  const month = (key: string) =>
+    parseDateKey(key).toLocaleDateString(undefined, { month: "short", year: "numeric" })
+  return `${month(startKey)} – ${month(endKey)}`
+}
+
+function plural(count: number, word: string): string {
+  return `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`
+}
+
 export function HistorySection({
-  calendar,
   filter,
   isMobile,
   onPlay,
   onCleared,
 }: {
-  calendar: PlayCalendar | null
   filter: StatsFilter
   isMobile: boolean
   onPlay: (mediaId: number) => void
@@ -81,31 +93,66 @@ export function HistorySection({
 }) {
   const today = localDateKey(new Date())
   const [selectedDate, setSelectedDate] = useState(today)
+  const [windowEnd, setWindowEnd] = useState(today)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [query, setQuery] = useState("")
   const debouncedQuery = useDebouncedValue(query.trim(), 300)
   const searching = debouncedQuery.length >= SEARCH_MIN_LENGTH
-  const [day, setDay] = useState<HistoryDay | null>(null)
+  // While searching, a picked day lists only that day's matches instead of every hit.
+  const [searchDayPicked, setSearchDayPicked] = useState(false)
+  const dayQuery = searching && searchDayPicked ? debouncedQuery : null
+  const [day, setDay] = useState<{ query: string | null; data: HistoryDay } | null>(null)
+  const [calendar, setCalendar] = useState<{ key: string; data: PlayCalendar } | null>(null)
   const [results, setResults] = useState<HistorySearchResult | null>(null)
   const [searchPage, setSearchPage] = useState(1)
   const [confirmClear, setConfirmClear] = useState(false)
+
+  const range = heatmapRange(windowEnd, isMobile)
+  const span = isMobile ? MOBILE_STEP_DAYS : DESKTOP_STEP_DAYS
+  const calendarQuery = searching ? debouncedQuery : null
+  const calendarKey = [JSON.stringify(filter), range.startKey, range.endKey, calendarQuery].join("|")
+
+  const loadCalendar = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        const response = await axios.get<PlayCalendar>(apiUrl(historyApi.calendar), {
+          params: {
+            ...historyParams(filter),
+            start: range.startKey,
+            end: range.endKey,
+            ...(calendarQuery ? { q: calendarQuery } : {}),
+          },
+          signal,
+        })
+        setCalendar({ key: calendarKey, data: response.data })
+      } catch {
+        // Keep the last heatmap up, dimmed as stale, rather than blanking the panel.
+      }
+    },
+    [filter, range.startKey, range.endKey, calendarQuery, calendarKey]
+  )
+  const { refetch: refetchCalendar } = useFetchEffect(loadCalendar, [loadCalendar])
 
   const loadDay = useCallback(
     async (signal: AbortSignal) => {
       try {
         const response = await axios.get<HistoryDay>(apiUrl(historyApi.day), {
-          params: { ...historyParams(filter), date: selectedDate },
+          params: {
+            ...historyParams(filter),
+            date: selectedDate,
+            ...(dayQuery ? { q: dayQuery } : {}),
+          },
           signal,
         })
-        setDay(response.data)
+        setDay({ query: dayQuery, data: response.data })
       } catch (error) {
         if (!axios.isCancel(error)) setDay(null)
       }
     },
-    [filter, selectedDate]
+    [filter, selectedDate, dayQuery]
   )
   const { isLoading: dayLoading, refetch: refetchDay } = useFetchEffect(loadDay, [loadDay], {
-    enabled: !searching,
+    enabled: !searching || searchDayPicked,
   })
 
   const loadSearch = useCallback(
@@ -136,16 +183,36 @@ export function HistorySection({
     enabled: searching,
   })
 
+  const heatmap = calendar?.data ?? null
+  const heatmapStale = calendar !== null && calendar.key !== calendarKey
   const counts = useMemo(
-    () => new Map((calendar?.data ?? []).map((d) => [d.date, d.count])),
-    [calendar]
+    () => new Map((heatmap?.data ?? []).map((d) => [d.date, d.count])),
+    [heatmap]
   )
   const searchGroups = useMemo(() => groupByDay(results?.sessions ?? []), [results])
+  // A day fetched for another query (all plays vs. matches) isn't shown under this one's heading.
+  const shownDay = day && day.query === dayQuery ? day.data : null
+
+  const firstDate = heatmap?.first_date ?? null
+  const canPageBack = firstDate !== null && firstDate < range.startKey
+  const canPageForward = windowEnd < today
+  const pageWindow = (days: number) => {
+    const next = shiftDay(windowEnd, days)
+    setWindowEnd(next > today ? today : next)
+  }
 
   const pickDay = (dateKey: string) => {
     setSelectedDate(dateKey)
-    setQuery("")
-    setSearchPage(1)
+    if (dateKey < range.startKey || dateKey > windowEnd) {
+      const end = shiftDay(dateKey, Math.floor(span / 2))
+      setWindowEnd(end > today ? today : end)
+    }
+    if (searching) {
+      setSearchDayPicked(true)
+    } else {
+      setQuery("")
+      setSearchPage(1)
+    }
   }
 
   const clearHistory = async () => {
@@ -157,27 +224,63 @@ export function HistorySection({
       setConfirmClear(false)
       onCleared()
       refetchDay()
+      refetchCalendar()
     } catch {
       toast.error("Couldn't clear play history")
     }
   }
 
-  const loading = searching ? searchLoading : dayLoading
+  const loading = dayQuery !== null || !searching ? dayLoading : searchLoading
+  const heatmapSummary = !heatmap
+    ? ""
+    : searching
+      ? `${plural(heatmap.total_days_active, "day")} with plays matching "${debouncedQuery}" in this range · click a day to see them`
+      : `${plural(heatmap.total_days_active, "day")} with plays · click a day to see what you played`
 
   return (
     <StatsPanel id="history" title="History">
-      {calendar && (
-        <CalendarHeatmap
-          counts={counts}
-          maxCount={calendar.max_count}
-          isMobile={isMobile}
-          selectedDate={searching ? null : selectedDate}
-          onDayClick={pickDay}
-          tipText={(count, date) => `${count} play${count !== 1 ? "s" : ""} on ${date}`}
-          summary={`${calendar.total_days_active} day${
-            calendar.total_days_active === 1 ? "" : "s"
-          } with plays · click a day to see what you played`}
-        />
+      {heatmap && (
+        <>
+          <div className="flex items-center gap-1 mb-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => pageWindow(-span)}
+              disabled={!canPageBack}
+              aria-label="Earlier"
+            >
+              <ChevronLeftIcon className="h-4 w-4" />
+            </Button>
+            <span className="text-xs font-mono text-text-muted min-w-[10rem] text-center">
+              {rangeLabel(range.startKey, range.endKey)}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => pageWindow(span)}
+              disabled={!canPageForward}
+              aria-label="Later"
+            >
+              <ChevronRightIcon className="h-4 w-4" />
+            </Button>
+          </div>
+          <div className={`transition-opacity ${heatmapStale ? "opacity-60" : ""}`}>
+            <CalendarHeatmap
+              counts={counts}
+              maxCount={heatmap.max_count}
+              isMobile={isMobile}
+              endDateKey={windowEnd}
+              selectedDate={searching && !searchDayPicked ? null : selectedDate}
+              onDayClick={pickDay}
+              tipText={(count, date) =>
+                `${plural(count, searching ? "matching play" : "play")} on ${date}`
+              }
+              summary={heatmapSummary}
+            />
+          </div>
+        </>
       )}
 
       <div className="mt-4 flex flex-col sm:flex-row sm:items-center gap-2">
@@ -232,6 +335,7 @@ export function HistorySection({
             onChange={(e) => {
               setQuery(e.target.value)
               setSearchPage(1)
+              setSearchDayPicked(false)
             }}
             placeholder="Search everything you've played (title or channel)"
             className="pl-8 h-9 font-mono text-sm"
@@ -240,7 +344,33 @@ export function HistorySection({
       </div>
 
       <div className="mt-3">
-        {searching ? (
+        {dayQuery !== null ? (
+          <>
+            <p className="text-xs font-mono text-text-muted mb-1">
+              {shownDay && shownDay.sessions.length > 0
+                ? `${plural(shownDay.sessions.length, "play")} matching "${dayQuery}" on ${longDate(selectedDate)}`
+                : !loading && `No plays matching "${dayQuery}" on ${longDate(selectedDate)}.`}
+              {shownDay &&
+                shownDay.listened_seconds > 0 &&
+                ` · ${formatListenTime(shownDay.listened_seconds)} listened`}
+              {" · "}
+              <button
+                type="button"
+                className="text-matrix hover:underline"
+                onClick={() => setSearchDayPicked(false)}
+              >
+                Back to all {results ? `${results.total.toLocaleString()} ` : ""}results
+              </button>
+            </p>
+            {shownDay && shownDay.sessions.length > 0 && (
+              <ul className="divide-y divide-border">
+                {shownDay.sessions.map((play) => (
+                  <PlaySessionRow key={play.session_uuid} play={play} onPlay={onPlay} />
+                ))}
+              </ul>
+            )}
+          </>
+        ) : searching ? (
           <>
             <p className="text-xs font-mono text-text-muted mb-2">
               {results ? `${results.total.toLocaleString()} plays match "${debouncedQuery}"` : " "}
@@ -272,14 +402,15 @@ export function HistorySection({
               </Button>
             )}
           </>
-        ) : day && day.sessions.length > 0 ? (
+        ) : shownDay && shownDay.sessions.length > 0 ? (
           <>
             <p className="text-xs font-mono text-text-muted mb-1">
-              {day.sessions.length} play{day.sessions.length !== 1 ? "s" : ""}
-              {day.listened_seconds > 0 && ` · ${formatListenTime(day.listened_seconds)} listened`}
+              {plural(shownDay.sessions.length, "play")}
+              {shownDay.listened_seconds > 0 &&
+                ` · ${formatListenTime(shownDay.listened_seconds)} listened`}
             </p>
             <ul className="divide-y divide-border">
-              {day.sessions.map((play) => (
+              {shownDay.sessions.map((play) => (
                 <PlaySessionRow key={play.session_uuid} play={play} onPlay={onPlay} />
               ))}
             </ul>
