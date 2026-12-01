@@ -12,6 +12,7 @@ import {
   OptionToggle,
   formMediaFields,
   keepsMedia,
+  QUALITY_SELECT_CLASS,
 } from "./downloadOptions"
 import { isValidURL } from "../utils"
 import toast from "react-hot-toast"
@@ -113,7 +114,7 @@ export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
           <select
             value={options.download_quality}
             onChange={(e) => setOptions({ ...options, download_quality: e.target.value })}
-            className="px-3 py-1.5 rounded-md text-sm font-mono bg-bg-surface border border-border text-text-secondary cursor-pointer"
+            className={QUALITY_SELECT_CLASS}
           >
             {QUALITY_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -126,7 +127,7 @@ export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
           <select
             value={options.audio_quality}
             onChange={(e) => setOptions({ ...options, audio_quality: e.target.value })}
-            className="px-3 py-1.5 rounded-md text-sm font-mono bg-bg-surface border border-border text-text-secondary cursor-pointer"
+            className={QUALITY_SELECT_CLASS}
             title="Audio quality (max bitrate)"
           >
             {AUDIO_QUALITY_OPTIONS.map((opt) => (

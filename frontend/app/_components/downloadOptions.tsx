@@ -32,6 +32,11 @@ export const AUDIO_QUALITY_OPTIONS = [
   { value: "48K", label: "48 kbps" },
 ]
 
+// Fixed width: Video and Audio swap lists with different label lengths, and an
+// auto-sized select would jump between them.
+export const QUALITY_SELECT_CLASS =
+  "w-32 px-3 py-1.5 rounded-md text-sm font-mono bg-bg-surface border border-border text-text-secondary cursor-pointer"
+
 export type MediaMode = "VIDEO" | "AUDIO" | "TRANSCRIPT" | "STREAM"
 
 export const TRANSCRIPT_ONLY_HINT =

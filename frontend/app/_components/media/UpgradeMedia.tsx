@@ -9,6 +9,7 @@ import {
   AUDIO_QUALITY_OPTIONS,
   MediaModeSelector,
   QUALITY_OPTIONS,
+  QUALITY_SELECT_CLASS,
 } from "@/app/_components/downloadOptions"
 import { UPGRADE_LABELS, type UpgradeTarget, upgradeTargets } from "@/app/lib/mediaUpgrade"
 
@@ -49,7 +50,7 @@ function UpgradeForm({
           value={quality}
           onChange={(e) => setQuality(e.target.value)}
           aria-label={target === "VIDEO" ? "Video quality" : "Audio quality"}
-          className="px-3 py-1.5 rounded-md text-sm font-mono bg-bg-surface border border-border text-text-secondary cursor-pointer"
+          className={QUALITY_SELECT_CLASS}
         >
           {qualities.map((q) => (
             <option key={q.value} value={q.value}>
