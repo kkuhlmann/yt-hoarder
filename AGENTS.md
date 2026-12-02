@@ -51,7 +51,8 @@ that keeps faster-whisper out of the main process.
 - `Tag` unique per `(user_id, name)`; `MediaTag` unique per `(user_id, media_details_id, tag_id)`
 - `MediaRating` one per `(user_id, media_details_id)`, 1–5 enforced by a CHECK constraint
 - `MediaAccess` carries a source type: DIRECT, PLAYLIST, SUBSCRIPTION
-- `MediaType` has two no-file values (`NO_FILE_MEDIA_TYPES`): `TRANSCRIPT`, for media indexed but never kept (see *Transcript-only media*), and `STREAM`, for media kept only to watch through YouTube (see *Stream-only media*). `LIBRARY_MEDIA_TYPES` is the other two, and is what the Downloads view lists
+- `MediaType` has two no-file values (`NO_FILE_MEDIA_TYPES`): `TRANSCRIPT`, for media indexed but never kept (see *Transcript-only media*), and `STREAM`, for media kept only to watch through YouTube (see *Stream-only media*). `LIBRARY_MEDIA_TYPES` is the other two, and is what the Downloads view lists. A row's type changes in place (see *Changing an item's type in place*)
+- `MediaDetails.dismissed_media_types` lists the types the owner dropped by downgrading the item, so a subscription can't bring them back. It is deliberately not in `_UPSERT_FIELDS`
 - `Subscription` unique per `(url, string_match, media_type, user_id)` — `media_type`, not `audio_only`, since a transcript-only subscription is `audio_only` without being an audio one. Editing `audio_only` moves `media_type` with it; a TRANSCRIPT or STREAM subscription's mode is fixed
 - `User` also holds the recovery columns: `password_reset_requested_at`, `must_change_password`, `password_changed_at`, `recovery_code_hash`, `recovery_code_expires_at`; and the play-history switch, `keep_play_history` and `play_history_cleared_at`
 - `PlaySession` is one row per play (a rewatch is a new row), unique on the client-made `session_uuid`. Its media FK is `SET NULL` with a title/channel/type/duration snapshot, so history outlives a hard delete; `imported` rows, seeded from `playback_state`, carry a date but no listening time. `PlaybackState` stays the resume position — see `.claude/rules/backend-domains.md`
@@ -281,11 +282,11 @@ chain can end must delete the staging and give the row a terminal status**: the 
 ran, and the cancel endpoints cover a transcript cancelled while still queued, which no hook ever
 sees. Details in `.claude/rules/orchestrator.md`.
 
-**A thumbnail lives exactly as long as the media file or the transcript does.** A transcript-only
-item's (YouTube's 480px image, ~20 KB) is staged with its captions and kept only once the
-transcript lands, so a chain that fails keeps none; a library item deleted with its transcript kept
-keeps its thumbnail, until that transcript goes too. Kept ones live in `{audio_path}/.thumbnails/`;
-the delete paths are in `.claude/rules/backend-domains.md`.
+**A thumbnail lives as long as the item does, file or not.** A transcript-only item's (YouTube's
+480px image, ~20 KB) is staged with its captions and kept only once the transcript lands, so a chain
+that fails keeps none. An item with no file keeps its thumbnail in `{audio_path}/.thumbnails/`, named
+for its type, and moves it when the type changes: a downgrade moves the sidecar there, an upgrade
+replaces it with the new file's sidecar. The delete paths are in `.claude/rules/backend-domains.md`.
 
 **A full download supersedes the transcript-only entry at query time, per viewer**:
 `_build_media_conditions` hides a TRANSCRIPT row whenever the user can see a full row of the same URL
@@ -295,11 +296,16 @@ them, and an owner can't lose `owner_id` — which is also why the subscription 
 `.claude/rules/backend-domains.md`; the frontend's single media page (no modal) is in
 `.claude/rules/frontend.md`.
 
-**A download of the URL adopts the transcript rather than making another.** On success (or a file
-already on disk), `_adopt_transcript_only_blocks` (`tasks/downloads.py`) copies the transcript-only
-row's blocks and embeddings onto the downloaded row, which is what lets it supersede the entry, and
-marks any chained transcript job SKIPPED. A row that already has blocks is left alone. The copy never
-raises: the media is already on disk, and the job's catch-all would retry the whole download.
+**The owner's download of the URL turns the item itself into audio or video**, keeping its transcript
+(see *Changing an item's type in place*). **Anyone else's download adopts the transcript rather than
+making another.** On success (or a file already on disk), `_adopt_transcript_only_blocks`
+(`tasks/downloads.py`) copies the transcript-only row's blocks and embeddings onto the downloaded row,
+which is what lets it supersede the entry, and marks any chained transcript job SKIPPED. A row that
+already has blocks is left alone. The copy never raises: the media is already on disk, and the job's
+catch-all would retry the whole download.
+
+**Deleting a transcript-only item's transcript keeps it for streaming**: the X in its transcript cell
+demotes the same row to `STREAM`.
 
 ## Stream-only media
 
@@ -321,8 +327,42 @@ the retry path refuse a STREAM record, in case one is ever dispatched.
 items (`_supersedes`): any **COMPLETE** AUDIO, VIDEO or TRANSCRIPT row of the URL the user can see.
 Only COMPLETE, so an upgrade still downloading, or one that failed, leaves the item watchable.
 `POST /ytdl/` 409s a STREAM request that would be hidden on arrival, and the subscription filter
-drops such jobs without the grant, as for transcripts. The frontend's upgrade actions
-(`lib/mediaUpgrade.ts`) are plain `POST /ytdl/` requests of the same URL under the fuller type.
+drops such jobs without the grant, as for transcripts. Supersede now matters only for rows that are
+not the item itself: someone else's fuller row of the URL, or pairs made before items changed type
+in place. The frontend's upgrade actions (`lib/mediaUpgrade.ts`) are plain `POST /ytdl/` requests
+of the same URL under the fuller type, and Generate transcript on a stream-only item is the ordinary
+`POST /media-details/transcripts/{id}/create`; for the owner both change the item in place.
+
+## Changing an item's type in place
+
+**An item is one row, and its type changes in place**, so its id, and with it everything users hang
+off it (tags, ratings, resume position, play history, clips, shares), survives every change.
+`tests/test_in_place_identity.py` pins this end to end.
+
+- **Up** (`STREAM` → `TRANSCRIPT`, and `STREAM` or `TRANSCRIPT` → `AUDIO` or `VIDEO`): any request
+  of the owner (or an admin's Generate on the item) for a fuller type of a URL where they own a
+  COMPLETE no-file row. That covers the row's own controls, the download form, the extension, a
+  playlist video and the owner's own subscription ticks. `populate_media_details_impl` points the job
+  at that row (`_take_in_place_row`); anyone else's request still gets a row of their own.
+- **The chain is recognised by its mismatch alone**: a job whose `media_type` is fuller than the row
+  it carries (`models.is_in_place`). Recovery and retry rebuild exactly that from the database, so
+  nothing else is stored. The row's `download_task_record_id` (and, for an index, its
+  `transcript_task_record_id`) point at the chain's records.
+- **While it runs the row stays COMPLETE in its old type**, watchable, with no `file_path`: progress
+  is the records'. Only a successful end flips the type, in one guarded transaction
+  (`sync_finish_in_place`): a download in the job body (`_finish_in_place_download`, so the chained
+  sprite and transcript jobs see the new row), an index in `TranscriptHooks`. A failure or cancel
+  leaves the row exactly as it was. If someone else's row of the target type got there first, the
+  item's users are given that row instead and the download is discarded.
+- **Down** is the owner's choice in the delete dialog (`DELETE /media-details/{id}?keep=TRANSCRIPT|STREAM`,
+  and the bulk delete's `keep`): the file, and for a stream the transcript, go; the row stays. It
+  applies to everyone who has the item. A live row of the target type already there absorbs it
+  (`fold_media_into`), since the unique key allows one per type.
+- **A downgrade records what it dropped** in `dismissed_media_types`, and the subscription filter drops
+  a subscription job of a dropped type for any row of the URL its subscriber can see. A direct request
+  still goes through, and a successful change back clears the type.
+
+Where each write is guarded is in `.claude/rules/orchestrator.md`.
 
 ## yt-dlp Configuration
 

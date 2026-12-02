@@ -246,6 +246,51 @@ The root `AGENTS.md` has why a `STREAM` item has no download job. The parts the 
   owner's request instead of recording the FAILED *previously deleted* attempt every other type
   gets: there is no file for Overwrite to protect.
 
+## In-place chains
+
+The root `AGENTS.md` has why an item changes type in place and who may ask. The parts the code
+can't state:
+
+- **A chain is in place when its job type is fuller than the row it carries** (`models.is_in_place`,
+  sources in `IN_PLACE_SOURCES`). Nothing else marks it, so the payloads recovery and retry rebuild
+  carry it for free. Both pick the item's `DownloadJob` of the record's type (`pick_download_job`),
+  since an item changed in place holds one per type it has been asked for, not `download_jobs[0]`.
+- **Every write a download chain makes to its row is guarded, and the row is written only at the
+  end.** Until then it is still the item it was:
+
+  | Write site | In place |
+  |---|---|
+  | `_resolve_live_media_details` | the row by id, not `(url, job type)`; already of the job's type means an earlier attempt landed, and the job carries on as an ordinary download of it |
+  | the record's `media_type` | the job's, so the record holds the new type's slot in `ix_task_records_active_unique` |
+  | `_check_repeat_download` | never a repeat |
+  | quota and not-ready skips | write the record only; never SKIPPED onto the row, never delete it |
+  | `YtPostProcessor` | not attached; `CapturePathPostProcessor` remembers the path, which the row gets only at the flip |
+  | file already on disk | goes to `_finish_in_place_download` |
+  | `DownloadHooks._update_entity_status`, `on_cancel`'s `mark_download_cancelled` | skipped |
+  | `DownloadHooks.on_success` for an index | "Staged for transcription", no row write, no sprites |
+  | `TranscriptHooks._finish_transcript_only` | a STREAM payload is an index: `_finish_indexing_in_place` |
+
+  A row with no `file_path` mid-chain is also what keeps `has_playable_file`, `/media/{id}`, the
+  clip-from-source choice and the storage sums right. An index's staged audio is found by URL
+  (`create_transcript_blocks` falls back to `find_staged_audio`), and the staging sweep keeps a
+  stream being indexed through `sync_get_in_flight_transcript_only_urls`.
+- **A download flips in its body, an index in its hook.** The sprite and transcript jobs chained after
+  a download must see the new row, and `core.py` enqueues them only after the body returns; an index
+  has nothing chained after its transcript. A playlist video's playlist add waits for the flip too,
+  since playlists hold only items with a file.
+- **The flip is one guarded transaction** (`sync_finish_in_place`): the row must still be the COMPLETE
+  source type, or it is `GONE`. A target row of the URL that is COMPLETE or still running wins
+  (`GRANTED`): the item's users get access to it and the download is deleted unless another row uses
+  the file. A leftover target row from a chain that ended only holds the key, so its access moves over
+  and it goes.
+- **Two chains must never run on one row**: the second would race the first's flip. Populate stands
+  down on a busy row (`_take_in_place_row`), and `POST /ytdl/` 409s it up front.
+- **Cancelling an index from the item leaves its links**, so its transcript cell shows the cancel and
+  the next Generate starts over, releasing the item's own cancelled slot first.
+- **A TRANSCRIPT job with no transcript job of its own stands down**
+  (`create_download_and_transcript_chains_impl`): staging alone would leave the item in POSTPROCESSING
+  with nothing coming to end it.
+
 ## Clips from the source
 
 An item with no file (transcript-only, stream-only, or deleted media that kept its transcript) is

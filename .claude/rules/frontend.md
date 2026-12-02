@@ -26,7 +26,7 @@ paths:
 - `auth/AccessTokensDialog.tsx` (personal access tokens, MCP and browser extension) lives in the account menu for the same reason, for every user, whether or not MCP is on. `/auth/me`'s `mcp_enabled` gates only the dialog's **AI agent (MCP)** choice, because the server 404s MCP-token creation while MCP is off; without it the dialog makes extension tokens only. The created view branches on the new token's `scope`: MCP gets the `claude mcp add` / `mcp.json` snippets, an extension token gets its server URL (`lib/extensionConnection.ts`). The plaintext token is cleared on close so reopening can never show it again
 - **Deep links `/?media=<id>&t=<s>`** (what MCP results hand to agents) are parsed once in `page.tsx`'s `useState` initializer, stripped from the address bar on mount, and played by `useDeepLinkPlayback` inside `DownloadsCard`, because the inline `VideoPlayer` only exists there. A transcript-only or stream-only item has no file, so its link opens the embed page instead (`onEmbed`). A query on `/` rather than a path because the static export has no router; it survives sign-in because `AuthGuard` never navigates. An aborted run (StrictMode's double mount) must not mark the link handled, or the second mount has nothing to play
 - `media/MediaClipEditor.tsx` is the single surface behind every scissors action (`media/actions.tsx`), dispatching on `media_type`. Note `MediaListView`'s `onClip` is optional and the scissors button renders regardless, so a new list surface that forgets to pass it gets a **silently dead button**
-- **An item with no file is clipped on its own page, not through a scissors action**: `EmbedMediaPage` owns the `useClipEditor` and renders `media/EmbedClipControls.tsx` under the YouTube embed (YouTube only, hidden offline), and the server cuts the section from YouTube. The editor lives in the page because the page owns the embed it seeks. With no media element, `useClipEditor`'s loop follows the reported `currentTime` and seeks through `onSeek`. Its slider zooms like the video editor's, but with `useZoom`'s `anchorOnSelection`: with no waveform the slider is the only view, so zooming about the media's centre would leave the selection out of sight with both handles pinned to an edge. The save dialog's Audio / Video choice exists only there: a clip of a file is always the file's type, and the server 400s a mismatch
+- **An item with no file is clipped on its own page**: `EmbedMediaPage` owns the `useClipEditor` and renders `media/EmbedClipControls.tsx` under the YouTube embed (YouTube only, hidden offline), and the server cuts the section from YouTube. The row's scissors opens that page ready to clip (`TranscriptTarget.clip`, entered once the item loads by a guarded state update during render, since `set-state-in-effect` is an error), and is `unavailable` on a row whose `youtube_id` is null. The editor lives in the page because the page owns the embed it seeks. With no media element, `useClipEditor`'s loop follows the reported `currentTime` and seeks through `onSeek`. Its slider zooms like the video editor's, but with `useZoom`'s `anchorOnSelection`: with no waveform the slider is the only view, so zooming about the media's centre would leave the selection out of sight with both handles pinned to an edge. The save dialog's Audio / Video choice exists only there: a clip of a file is always the file's type, and the server 400s a mismatch
 - **Stats' listening sections load through `stats/usePlayHistoryStats.ts`, outside `useStats`' `Promise.all`**, and never send `adminParam`: history is the caller's own, and a failure there must not blank the library stats. The History heatmap is the exception: `stats/HistorySection.tsx` fetches its own calendar, since its window (the ‹ › paging) and the search box both change it. The window comes from `heatmapRange`, so the request and the drawn grid can't disagree. `stats/CalendarHeatmap.tsx` keys days with `localDateKey`, never `toISOString`, which names the UTC day and so shifts cells by one for part of every day anywhere off UTC. Plays started from Stats go through the deep-link path (`page.tsx`'s `playFromStats`), which already picks audio, video or embed.
 - **A table's actions are one column each** (`actionColumns`, `data/ActionList.tsx`), headed by the action's icon, so the table itself keeps every button under its header icon. An action a row can't use is marked `unavailable`: the table draws its icon grayed with `unavailableTitle`, while cards and the ⋯ menu (`ActionList`), which have no header, leave it out. So a `render` must not `return null` for a per-row reason — mark it `unavailable` instead. An action that can't work on this install at all leaves the list, so no column heads empty cells: offline save where `useOfflineSupported()` is false, which is why `buildMediaActions` takes `offlineSupported` as a *required* argument
 - `TagMixView.tsx` plays through `MediaPlayerContext` under the sentinel `TAG_MIX_PLAYLIST_ID`, and renders through the same `MediaListView`/`media/columns.tsx` as the library, so mix rows get the library's actions for free
@@ -69,9 +69,9 @@ A new playback surface should be one more host, not a second copy of the panel.
   again. In exchange, a page whose panel starts closed still builds the rows once, at idle priority,
   after the page opens.
 - **`TranscriptButton`'s states mirror the server's rules** (`transcriptButtonState`). Generate shows
-  only with a file to transcribe and for the owner or an admin, since `POST …/transcripts/{id}/create`
-  refuses anyone else. A stream-only item is the exception: it shows Generate to anyone, which
-  indexes it as a transcript-only item through `POST /ytdl/`. Nothing shows offline.
+  only for the owner or an admin, since `POST …/transcripts/{id}/create` refuses anyone else, and
+  only with something to transcribe: a file, or a stream-only item, which that endpoint indexes in
+  place (it becomes transcript-only). Nothing shows offline.
 - **`TranscriptPanel`'s search keeps passages containing every typed word**, and the list stops
   auto-scrolling while a search is active, so results don't move under the user.
 - **`TranscriptPanel` holds the playing passage second from the top while Follow is on**, with the
@@ -120,21 +120,34 @@ A new playback surface should be one more host, not a second copy of the panel.
   `status === "COMPLETE"` check. All mixes in rows with no file, so:
   - a click on one opens the embed page (`openNoFilePage` in `DownloadsCard`) rather than playing it,
     with the transcript panel showing only for a transcript-only item;
-  - its row actions mark what needs a file (playlist, offline save, clip) `unavailable` per row,
-    and add `UPGRADE_ACTION`, unavailable on a row that has a file. The transcript action is
-    unavailable only on a transcript-only row; a stream-only row gets `StreamTranscriptButton` there;
+  - its row actions mark what needs a file (playlist, offline save; clip without YouTube)
+    `unavailable` per row, and add the upgrade action, unavailable on a row that has a file. Every row
+    gets `TranscriptStatus`: a transcript-only item reads as complete, with its X keeping it for
+    streaming, and Generate (unavailable to anyone but the owner or an admin) indexes a stream-only
+    item in place;
   - Play All and Shuffle already skip it: the queue pool keeps only rows with a file, and a no-file
     track would make neither player visible.
-- **Upgrades are plain `POST /ytdl/` requests** (`lib/mediaUpgrade.ts`, `useMediaUpgrade`).
+- **Upgrades are plain `POST /ytdl/` requests** (`lib/mediaUpgrade.ts`, `useMediaUpgrade`). For the
+  owner the server changes the item in place (see the root `AGENTS.md`), and says so with
+  `in_place_media_details_id`; anyone else gets a row of their own.
   - **Downloads** come from the upgrade menu on a stream-only or transcript-only item's row and its
     embed page. Both render one form (`UpgradeForm`): `MediaModeSelector` limited to Video and
     Audio, the download form's quality list, and a submit button; nothing is sent before it. It
     never asks for a transcript: the row's book icon makes one afterwards, and a transcript-only
-    item's is copied over by the download job (see the root `AGENTS.md`).
+    item keeps its own.
+  - **While the download runs the item is still what it was**, so its progress is the row's
+    `upgrade_task`, not its status. The ⬆ cell (`UpgradeStatus`) shows it the way `TranscriptStatus`
+    shows a transcript job, with cancel and, after a failure, retry for the owner or an admin; the
+    embed page's controls show it in place of the form, and `useMediaTranscript` polls until it lands.
+    A request the server took for the owner's own item is shown queued at once (`markUpgradeQueued`).
   - **A stream-only item's transcript** comes from its Generate transcript controls, the row's book
-    icon (`StreamTranscriptButton`) and the media page's button, not from that menu. With no file to
-    transcribe, both index the URL as a new transcript-only item, which anyone may ask for.
+    icon and the media page's button, through `POST …/transcripts/{id}/create`, not from that menu.
   - The server's 409s already explain a refusal, so the hook shows them as they are.
+- **Delete offers what to keep** (`lib/deleteChoices.ts`, `DeleteKeepChoice`), least destructive
+  first, to the owner or an admin only: the transcript (when the item has one) or the item for
+  streaming, which downgrade it in place for everyone who has it, or a plain delete. A stream-only
+  item, or anyone else's, gets a plain confirm; theirs only lets go of their access. The bulk bar
+  offers the same for its selection.
 - **An action that opens its own popover marks its trigger *and* content
   `data-action-menu-keep-open`, and closes the menu with `useCloseActionMenu`.** On touch devices the
   row's actions sit inside `ActionMenu`, which closes on any tap inside it, and React events reach it
@@ -143,7 +156,8 @@ A new playback surface should be one more host, not a second copy of the panel.
 - **The download and subscription forms choose one mode** (`MediaModeSelector`, `downloadOptions.tsx`):
   Video, Audio, Transcript only or Stream only. `formMediaFields` turns it into `media_type` and a
   matching `audio_only`, which a download still reads.
-- **The bulk bar decides per row too** (`MediaBulkActions`, splitting on `transcriptOrigin`).
+- **The bulk bar decides per row too** (`MediaBulkActions`, splitting on `transcriptOrigin`). Its
+  keep choice is built from the selected items the user owns.
   - A deleted row gets no tags or shares. The server would tag one anyway, because its owner still
     passes `user_can_access_media`.
   - A deleted row's delete goes to `DELETE …/{id}/transcripts`, as its own button's does, rather than

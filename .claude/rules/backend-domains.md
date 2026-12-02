@@ -95,7 +95,8 @@ Why `TRANSCRIPT` and `STREAM` are media types, and the supersede rule's purpose,
     asks for every type (the All view). The transcript search scope and MCP pass none, so
     transcript-only rows stay searchable. Don't default it inside the builder, or search loses them.
   - `has_transcript=true` is the Transcripts view: every status, with `include_owned`, so owner-kept
-    DELETED transcripts show — the same widened access the search scope uses.
+    DELETED transcripts (from before downgrades kept them as transcript-only items) show — the same
+    widened access the search scope uses.
 - **`_not_superseded_condition` joins every *user-scoped* query** (list, groups, stats, the search
   scope).
   - It reads the full row's `owner_id` through an alias (`media_details_1`).
@@ -108,15 +109,34 @@ Why `TRANSCRIPT` and `STREAM` are media types, and the supersede rule's purpose,
     either way one the user can see, by owner or `MediaAccess`. Its batched form for the subscription
     filter is `sync_get_superseded_urls`, and the router's single-URL check is `is_superseded_for`.
     Both build on `_supersedes`, so the three agree by construction; a new rule belongs there.
-- **A thumbnail lives as long as the media file or the transcript does.** One with no file left
-  is kept under `{audio_path}/.thumbnails/`, named by `kept_thumbnail_path(url, media_type)` — the
-  same key as `uq_media_details_url_type`, so a deleted video and a transcript-only item of one URL
-  never share a file. The paths that enforce it:
-  - A soft delete keeping a transcript that exists *moves* the sidecar there before
-    `delete_file(..., cleanup_sidecars=True)` would take it. Any other soft delete deletes it.
-  - `DELETE /{id}/transcripts` on a row with no `file_path` deletes it, and so does a hard delete.
+- **A thumbnail lives as long as the item does.** One with no file is kept under
+  `{audio_path}/.thumbnails/`, named by `kept_thumbnail_path(url, media_type)`: the same key as
+  `uq_media_details_url_type`, so two rows of one URL never share a file. The paths that enforce it:
+  - A downgrade (`sync_downgrade_media`) *moves* the sidecar to the kept path for the new type before
+    `delete_file(..., cleanup_sidecars=True)` would take it, as an index does with a stream's kept one.
+    An upgrade replaces the kept thumbnail with its new file's sidecar, keeping the old one if that
+    fetch fails.
+  - A soft delete deletes it. Rows deleted with their transcript kept, as deletes left them before
+    downgrades existed, keep theirs until `DELETE /{id}/transcripts` or a hard delete takes it.
   - `cleanup_orphaned_thumbnails` sweeps old files no `thumbnail_path` references: a crash between
     a move and its row write, or a row deleted by URL.
+- **A downgrade is a delete that keeps a lesser type** (`keep=TRANSCRIPT|STREAM` on
+  `DELETE /media-details/{id}` and the bulk delete; `keep_transcripts=true` is the older spelling of
+  `keep=TRANSCRIPT`). Only the owner's or an admin's delete of a COMPLETE item downgrades, with no
+  ownership transfer, since it changes the item for everyone who has it; anyone else's still removes
+  only their own access. Keeping a transcript the item hasn't got keeps it for streaming, and keeping
+  what the item already is changes nothing (outcome `kept`). It is refused (409) while a task still
+  runs on the item.
+  - **A live row of the target type absorbs it** (`_fold_media_into`): access, tags and play history
+    move over, the surviving row's rating stays and its resume position yields only to a later one,
+    clips and download jobs are repointed, and blocks move when that row has none. The absorbed row is
+    *hard* deleted: a DELETED row would make every later request of the URL 409 "previously deleted".
+  - **The row remembers what it dropped** in `dismissed_media_types` (text values, not a native enum
+    array, which psycopg handles badly), which `sync_get_dismissed_urls` reads per viewer for the
+    subscription filter. A change back to a type (`sync_finish_in_place`) removes it.
+- **List rows carry `youtube_id`, `transcript_block_count` and `upgrade_task`** on every row:
+  `upgrade_task` is the download changing a no-file item into audio or video, while it runs or after
+  it failed or was cancelled (`upgrade_task_info`); `GET /{id}/transcript` carries it too.
 - **Library stats leave transcript-only and stream-only items out** (`_complete_library_media()` in
   `repositories/stats.py`). The transcription-coverage figures keep every `COMPLETE` row but
   stream-only ones, because transcript-only items are in their numerator, and dropping them from the

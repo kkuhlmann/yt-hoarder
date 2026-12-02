@@ -306,22 +306,26 @@ you had opened it before, so **Plays** and **Most Played** show the whole total.
   search box filters to matching lines. Media without one offers **Generate transcript**, which
   uses the video's English YouTube captions when it can fetch them and runs Whisper otherwise.
 - **The Transcripts view**, picked at the top of the Library tab, lists everything you can search:
-  transcript-only items, library media with a transcript, and deleted media whose transcript you
-  kept. It has the other views' grid, folders and bulk actions.
+  transcript-only items and library media with a transcript. It has the other views' grid, folders
+  and bulk actions.
 - **Transcript-only items** keep just the transcript and a thumbnail. The text comes from YouTube's
   English captions, or from Whisper run on a temporary audio download when there are none. They play
   through YouTube's privacy-enhanced embed (`youtube-nocookie.com`) and remember your position. They
-  show in the All view but not in Downloads or playlists, and their page offers **Download video** and
-  **Download audio**.
-- **Clip without a file.** **Create Clip** under the embedded player saves a section as MP4 or MP3;
-  the server fetches just that part from YouTube.
+  show in the All view but not in Downloads or playlists, and their page and row offer **Download
+  video** and **Download audio**.
+- **Clip without a file.** The scissors on a YouTube item's row, or **Create Clip** under its embedded
+  player, saves a section as MP4 or MP3; the server fetches just that part from YouTube.
 
 Good to know:
 
-- Downloading a video in full replaces its transcript-only entry, so search never shows a passage
-  twice.
-- Deleting a transcript-only item deletes its transcript. Deleting library media offers to keep the
-  transcript, which then shows as *Deleted* in the Transcripts view.
+- **An item changes in place.** When you download your own transcript-only item, it becomes the video
+  (or audio), keeping its transcript, tags, rating, resume position and play history. Until the
+  download finishes it stays as it was; its row shows the progress. Someone you shared it with who
+  downloads it gets a copy of their own instead.
+- **Deleting keeps what you choose.** Deleting your own media offers to keep the transcript (it
+  becomes transcript-only) or to keep it for streaming, as well as to delete it outright. Deleting a
+  transcript-only item's transcript (the ✕ on its row) keeps it for streaming. Either way it changes
+  for everyone you shared it with, and a subscription won't bring back what you removed.
 - Captions and Whisper are English-only. Whisper is CPU-heavy and runs one job at a time, so a large
   backlog of videos without captions takes a while.
 
@@ -334,10 +338,13 @@ transcript, so you can watch it here through YouTube's privacy-enhanced embed.
   title, channel and thumbnail are fetched, and shows *Added for streaming*.
 - **It lives in the All and Stream only views**, with ratings, tags, sharing and the resume position
   like anything else, but not in Downloads, playlists or offline mode, since there is no file.
-- **Keep more of it later.** Its page and row actions offer **Download video**, **Download audio** and
-  **Index transcript**. Once that finishes, the stream-only entry steps aside so the video isn't
-  listed twice; a download still in progress, or one that fails, leaves it watchable.
-- **Clip it** from its page, as for transcript-only items: the server fetches just that section.
+- **Keep more of it later.** Its page and row actions offer **Download video** and **Download audio**,
+  and its transcript controls **Generate transcript**. The item itself becomes what you asked for,
+  with its tags, rating, resume position and play history, once that finishes; until then it stays
+  watchable, and a download that fails leaves it as it was. Only the item's owner (or an admin) can
+  change it this way; anyone else who downloads it gets a copy of their own.
+- **Clip it** from its row's scissors or its page, as for transcript-only items: the server fetches
+  just that section.
 - It doesn't count toward your storage limit, and a subscription set to Stream only adds a channel's
   new videos the same way.
 
