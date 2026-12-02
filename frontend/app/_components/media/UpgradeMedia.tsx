@@ -233,8 +233,17 @@ export function UpgradeStatus({
   )
 }
 
-/** The same form inline, for the item's own page; the download's progress while it runs. */
-export function UpgradeMediaControls({ item }: { item: Item }) {
+/**
+ * The same form inline, for the item's own page; the download's progress while it runs.
+ * `onStarted` hears what the server accepted, for the page to show it before it polls.
+ */
+export function UpgradeMediaControls({
+  item,
+  onStarted,
+}: {
+  item: Item
+  onStarted?: (target: UpgradeTarget, started: UpgradeStarted) => void
+}) {
   const { upgrade, pending } = useMediaUpgrade()
   if (upgradeTargets(item.media_type).length === 0) return null
   const task = shownUpgradeTask(item)
@@ -259,7 +268,11 @@ export function UpgradeMediaControls({ item }: { item: Item }) {
       <UpgradeForm
         item={item}
         disabled={pending !== null}
-        onSubmit={(target, quality) => void upgrade(item.url, item.media_type, target, quality)}
+        onSubmit={(target, quality) =>
+          void upgrade(item.url, item.media_type, target, quality).then((started) => {
+            if (started) onStarted?.(target, started)
+          })
+        }
       />
     </div>
   )

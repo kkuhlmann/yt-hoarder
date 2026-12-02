@@ -28,6 +28,8 @@ from models import (
     MediaTag,
     MediaType,
     PlaybackState,
+    Playlist,
+    PlaylistMedia,
     PlaySession,
     SourceType,
     Tag,
@@ -1914,6 +1916,10 @@ IN_PLACE_RUNNING_STATUSES = (
 )
 
 
+# A row its owner filtered out or deleted: nobody wants what it stands for.
+_UNWANTED_STATUSES = (TaskStatus.SKIPPED, TaskStatus.DELETED)
+
+
 class InPlaceOutcome(str, Enum):
     FLIPPED = 'FLIPPED'
     # Someone else's row of the target type got there first; the item's users were given it.
@@ -2152,7 +2158,8 @@ def sync_finish_in_place(
     `target` row of the URL that is COMPLETE or still running wins: the item's users get
     access to it instead, and the caller discards what its chain produced. One left behind
     by a chain that ended (a populate that stood down, a failure, a deletion) only holds the
-    unique key, so its access moves over and it is deleted.
+    unique key, so it is deleted; its users get the item, unless they skipped or deleted
+    that row, which the ordinary download path likewise deletes without a grant.
     """
     with db.sync_session() as session:
         row = session.execute(
@@ -2168,7 +2175,9 @@ def sync_finish_in_place(
             if other.status == TaskStatus.COMPLETE or _has_running_chain(session, other):
                 _copy_access_rows(session, row.id, other.id, row.owner_id)
                 return InPlaceOutcome.GRANTED
-            _copy_access_rows(session, other.id, row.id, other.owner_id)
+            if other.status not in _UNWANTED_STATUSES:
+                # Its users asked for this type and never got it: they get the item now.
+                _copy_access_rows(session, other.id, row.id, other.owner_id)
             session.execute(delete(MediaDetails).where(MediaDetails.id == other.id))
             session.flush()
 
@@ -2285,21 +2294,52 @@ def _fold_media_into(session, src: MediaDetails, dst: MediaDetails, *, move_bloc
     session.execute(delete(MediaDetails).where(MediaDetails.id == src.id))
 
 
-def _downgrade_target_row(session, url: str, target: MediaType) -> MediaDetails | None:
-    """The live `target` row of the URL a downgrade merges into, if any.
+def _leave_playlists(session, media_details_id: int) -> None:
+    """Take the item out of every playlist, closing up the positions after it.
 
-    A deleted one is only in the way of the unique key, so it goes; one still being worked
-    on can't be merged into.
+    Playlists hold only items with a file. A media row is in a playlist at most once
+    (uq_playlist_media), so each playlist closes one gap.
+    """
+    entries = session.execute(
+        sa_select(PlaylistMedia.playlist_id, PlaylistMedia.position).where(
+            PlaylistMedia.media_details_id == media_details_id
+        )
+    ).all()
+    if not entries:
+        return
+    session.execute(delete(PlaylistMedia).where(PlaylistMedia.media_details_id == media_details_id))
+    now = utc_now()
+    for playlist_id, position in entries:
+        session.execute(
+            sa_update(PlaylistMedia)
+            .where(
+                and_(PlaylistMedia.playlist_id == playlist_id, PlaylistMedia.position > position)
+            )
+            .values(position=PlaylistMedia.position - 1)
+        )
+        session.execute(
+            sa_update(Playlist).where(Playlist.id == playlist_id).values(updated_at=now)
+        )
+
+
+def _downgrade_target_row(session, url: str, target: MediaType) -> MediaDetails | None:
+    """The COMPLETE `target` row of the URL a downgrade merges into, if any.
+
+    One still being worked on can't be merged into. Any other (deleted, skipped, failed,
+    cancelled, or never resolved) is only in the way of the unique key, so it goes: merged
+    into, it would take the item out of the library with it.
     """
     other = session.execute(_upsert_lookup_stmt(url, target).with_for_update()).scalar_one_or_none()
-    if other is not None and other.status == TaskStatus.DELETED:
-        delete_thumbnail(other.thumbnail_path)
-        session.execute(delete(MediaDetails).where(MediaDetails.id == other.id))
-        session.flush()
+    if other is None:
         return None
-    if other is not None and _has_running_chain(session, other):
+    if _has_running_chain(session, other):
         raise DowngradeBlocked
-    return other
+    if other.status == TaskStatus.COMPLETE:
+        return other
+    delete_thumbnail(other.thumbnail_path)
+    session.execute(delete(MediaDetails).where(MediaDetails.id == other.id))
+    session.flush()
+    return None
 
 
 def _downgrade_once(media_details_id: int, target: MediaType) -> tuple[int, list[str]] | None:
@@ -2322,6 +2362,8 @@ def _downgrade_once(media_details_id: int, target: MediaType) -> tuple[int, list
             )
             dropped = _dropped_types(row, target, had_blocks)
             doomed = [row.file_path] if row.file_path else []
+            # Here rather than before the call, so a refused downgrade leaves them alone.
+            _leave_playlists(session, row.id)
 
             other = _downgrade_target_row(session, row.url, target)
 

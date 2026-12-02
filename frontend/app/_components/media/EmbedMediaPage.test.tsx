@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { ReactNode } from "react"
 
 import type { TranscriptDocument } from "@/app/_components/transcript/transcript"
 
 let doc: TranscriptDocument | null = null
+const markUpgradeStarted = vi.fn()
 
 vi.mock("@/app/_hooks/useMediaTranscript", () => ({
   useMediaTranscript: () => ({
@@ -14,6 +15,7 @@ vi.mock("@/app/_hooks/useMediaTranscript", () => ({
     buttonState: "none",
     generate: vi.fn(),
     patchMedia: vi.fn(),
+    markUpgradeStarted,
   }),
 }))
 vi.mock("@/app/context/OfflineContext", () => ({ useOffline: () => ({ offlineMode: false }) }))
@@ -25,7 +27,23 @@ vi.mock("@/app/_components/media/MediaPage", () => ({
   MediaPage: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("@/app/_components/media/MediaInfo", () => ({ MediaInfo: () => null }))
-vi.mock("@/app/_components/media/UpgradeMedia", () => ({ UpgradeMediaControls: () => null }))
+vi.mock("@/app/_components/media/UpgradeMedia", () => ({
+  // Stands in for a submit the server accepted: for this item, or as a row of the user's own.
+  UpgradeMediaControls: ({
+    onStarted,
+  }: {
+    onStarted: (target: string, started: { taskId: string; inPlaceMediaId: number | null }) => void
+  }) => (
+    <>
+      <button onClick={() => onStarted("VIDEO", { taskId: "dl-1", inPlaceMediaId: 1 })}>
+        changes this item
+      </button>
+      <button onClick={() => onStarted("VIDEO", { taskId: "dl-2", inPlaceMediaId: null })}>
+        makes a row of their own
+      </button>
+    </>
+  ),
+}))
 vi.mock("react-hot-toast", () => ({ default: { success: vi.fn(), error: vi.fn() } }))
 
 const { EmbedMediaPage } = await import("./EmbedMediaPage")
@@ -55,6 +73,7 @@ const item = (youtubeId: string | null): TranscriptDocument => ({
 
 afterEach(() => {
   cleanup()
+  markUpgradeStarted.mockClear()
 })
 
 describe("EmbedMediaPage opened from a row's scissors", () => {
@@ -79,5 +98,23 @@ describe("EmbedMediaPage opened from a row's scissors", () => {
 
     expect(screen.queryByText("Clip Selection")).toBeNull()
     expect(screen.queryByRole("button", { name: /Create Clip/ })).toBeNull()
+  })
+})
+
+describe("EmbedMediaPage starting a download", () => {
+  it("shows a change of this item at once, and watches it land", () => {
+    doc = item("abc")
+    render(<EmbedMediaPage target={{ mediaId: 1, seconds: null }} onReturn={vi.fn()} />)
+
+    fireEvent.click(screen.getByText("changes this item"))
+    expect(markUpgradeStarted).toHaveBeenCalledWith("VIDEO", "dl-1")
+  })
+
+  it("leaves the item alone when the user gets a row of their own", () => {
+    doc = item("abc")
+    render(<EmbedMediaPage target={{ mediaId: 1, seconds: null }} onReturn={vi.fn()} />)
+
+    fireEvent.click(screen.getByText("makes a row of their own"))
+    expect(markUpgradeStarted).not.toHaveBeenCalled()
   })
 })

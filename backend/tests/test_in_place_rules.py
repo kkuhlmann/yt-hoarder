@@ -439,3 +439,162 @@ def test_an_index_that_finds_no_passages_leaves_a_plain_stream(
     live = _get(MediaDetails, row.id)
     assert (live.media_type, live.status) == (MediaType.STREAM, TaskStatus.COMPLETE)
     assert live.transcript_task_record_id is None, 'a COMPLETE job would read as its transcript'
+
+
+# ------------------------------------------------------------------ review fixes
+
+
+def _video(owner_id, tmp_path, **kw) -> MediaDetails:
+    """A downloaded video with its file on disk."""
+    path = tmp_path / 'A Talk [abc].mp4'
+    path.write_bytes(b'media')
+    return _item(owner_id, media_type=MediaType.VIDEO, file_path=str(path), **kw)
+
+
+@pytest.mark.parametrize('status', [TaskStatus.SKIPPED, TaskStatus.FAILED, TaskStatus.CANCELLED])
+def test_a_downgrade_clears_a_dead_row_of_its_type_rather_than_folding_into_it(
+    authenticated_client, tmp_path, status
+):
+    owner_id = _user_id(authenticated_client)
+    video = _video(owner_id, tmp_path)
+    (dead,) = _add(
+        MediaDetails(url=URL, media_type=MediaType.STREAM, status=status, owner_id=owner_id)
+    )
+
+    response = authenticated_client.delete(f'/media-details/{video.id}?keep=STREAM')
+
+    assert response.status_code == 204
+    row = _get(MediaDetails, video.id)
+    assert (row.media_type, row.status) == (MediaType.STREAM, TaskStatus.COMPLETE)
+    assert _get(MediaDetails, dead.id) is None
+
+
+def test_a_refused_downgrade_leaves_the_items_playlists_alone(authenticated_client, tmp_path):
+    from models import Playlist, PlaylistMedia
+
+    owner_id = _user_id(authenticated_client)
+    video = _video(owner_id, tmp_path)
+    (stranger,) = _users('stranger')
+    busy = _item(stranger.id)  # someone's stream row of the URL, mid-change
+    _changing(busy, MediaType.AUDIO)
+    (playlist,) = _add(Playlist(name='Talks', user_id=owner_id))
+    _add(PlaylistMedia(playlist_id=playlist.id, media_details_id=video.id, position=1))
+
+    response = authenticated_client.delete(f'/media-details/{video.id}?keep=STREAM')
+
+    assert response.status_code == 409
+    assert _get(MediaDetails, video.id).media_type == MediaType.VIDEO
+    session = db.get_sync_session()
+    try:
+        assert session.execute(select(PlaylistMedia)).scalar_one().media_details_id == video.id
+    finally:
+        session.close()
+
+
+def test_a_downgrade_closes_up_the_playlists_it_leaves(authenticated_client, tmp_path):
+    from models import Playlist, PlaylistMedia
+
+    owner_id = _user_id(authenticated_client)
+    video = _video(owner_id, tmp_path)
+    (other,) = _add(
+        MediaDetails(
+            url='https://www.youtube.com/watch?v=otherVideo',
+            media_type=MediaType.VIDEO,
+            status=TaskStatus.COMPLETE,
+            owner_id=owner_id,
+        )
+    )
+    (playlist,) = _add(Playlist(name='Talks', user_id=owner_id))
+    _add(
+        PlaylistMedia(playlist_id=playlist.id, media_details_id=video.id, position=1),
+        PlaylistMedia(playlist_id=playlist.id, media_details_id=other.id, position=2),
+    )
+
+    authenticated_client.delete(f'/media-details/{video.id}?keep=STREAM')
+
+    session = db.get_sync_session()
+    try:
+        (entry,) = session.execute(select(PlaylistMedia)).scalars().all()
+        assert (entry.media_details_id, entry.position) == (other.id, 1)
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize(
+    ('status', 'granted'),
+    [(TaskStatus.SKIPPED, False), (TaskStatus.DELETED, False), (TaskStatus.FAILED, True)],
+)
+def test_a_landed_change_shares_only_with_those_who_wanted_the_type(
+    clean_database, status, granted
+):
+    owner, other = _users('owner', 'other')
+    row = _item(owner.id)
+    (leftover,) = _add(
+        MediaDetails(url=URL, media_type=MediaType.VIDEO, status=status, owner_id=other.id)
+    )
+
+    outcome = md_repo.sync_finish_in_place(
+        row.id, MediaType.STREAM, MediaType.VIDEO, file_path='/v/a.mp4', file_size=1
+    )
+
+    assert outcome == md_repo.InPlaceOutcome.FLIPPED
+    assert _get(MediaDetails, leftover.id) is None
+    session = db.get_sync_session()
+    try:
+        holders = set(
+            session.execute(
+                select(MediaAccess.user_id).where(MediaAccess.media_details_id == row.id)
+            ).scalars()
+        )
+    finally:
+        session.close()
+    assert (other.id in holders) is granted
+
+
+def test_the_stream_rows_x_cancels_a_transcript_chained_after_its_download(
+    authenticated_client, monkeypatch
+):
+    """Downloading your stream-only item with a transcript links that transcript to the row
+    until the download lands; its X must stop it, and leave the download running."""
+    cancelled = []
+
+    async def cancel(task_id):
+        cancelled.append(task_id)
+
+    monkeypatch.setattr('services.in_place.orch.cancel', cancel)
+    row = _item(_user_id(authenticated_client))
+    download = _changing(row, MediaType.VIDEO, status=TaskStatus.QUEUED)
+    (transcript,) = _add(
+        TaskRecord(
+            task_id='chained-transcript',
+            task_type=TaskType.TRANSCRIPT_GENERATION,
+            status=TaskStatus.QUEUED,
+            media_type=MediaType.VIDEO,
+            download_job_url=URL,
+            upstream_task_ids=[download.task_id],
+        )
+    )
+    session = db.get_sync_session()
+    try:
+        session.get(MediaDetails, row.id).transcript_task_record_id = transcript.id
+        session.commit()
+    finally:
+        session.close()
+
+    response = authenticated_client.delete(f'/media-details/{row.id}/transcripts')
+
+    assert response.status_code == 200
+    assert response.json()['task_cancelled'] is True
+    assert cancelled == ['chained-transcript']
+    assert _get(TaskRecord, transcript.id).status == TaskStatus.CANCELLED
+    assert _get(TaskRecord, download.id).status == TaskStatus.QUEUED
+
+
+@pytest.mark.parametrize('status', [TaskStatus.NONE, TaskStatus.DELETED])
+def test_generate_on_a_stream_not_in_the_library_says_why(authenticated_client, status):
+    row = _item(_user_id(authenticated_client), status=status)
+
+    response = authenticated_client.post(f'/media-details/transcripts/{row.id}/create')
+
+    assert response.status_code == 409
+    assert 'nothing to index' in response.json()['detail']['message']

@@ -47,7 +47,7 @@ export function EmbedMediaPage({
 
 function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onReturn: () => void }) {
   const transcript = useMediaTranscript(target.mediaId)
-  const { doc, failed, patchMedia } = transcript
+  const { doc, failed, patchMedia, markUpgradeStarted } = transcript
   const { offlineMode } = useOffline()
   // null until the embed reports, so a resume shows its own position before playback.
   const [reportedTime, setReportedTime] = useState<number | null>(target.seconds)
@@ -198,7 +198,15 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
             onRate={rate}
           />
           {!offlineMode && doc.media.status === "COMPLETE" && (
-            <UpgradeMediaControls item={doc.media} />
+            <UpgradeMediaControls
+              item={doc.media}
+              onStarted={(target, started) => {
+                // Only a change of this item itself; anyone else gets a row of their own.
+                if (started.inPlaceMediaId === doc.media.id) {
+                  markUpgradeStarted(target, started.taskId)
+                }
+              }}
+            />
           )}
         </>
       )}

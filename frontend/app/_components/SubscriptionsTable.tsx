@@ -116,12 +116,9 @@ export function SubscriptionsTable({
       key: "offlineSync",
       title: "Keep offline",
       icon: ArrowPathIcon,
-      // A transcript-only or stream-only subscription keeps no media, so there is
-      // nothing to sync.
-      render: (sub) =>
-        keepsNoMedia(sub) ? null : (
-          <CollectionOfflineButton source={subscriptionSource(sub.id)} />
-        ),
+      unavailable: keepsNoMedia,
+      unavailableTitle: "Keeps no media, so there is nothing to sync",
+      render: (sub) => <CollectionOfflineButton source={subscriptionSource(sub.id)} />,
     },
     {
       key: "checkNow",

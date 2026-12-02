@@ -126,8 +126,11 @@ Why `TRANSCRIPT` and `STREAM` are media types, and the supersede rule's purpose,
   ownership transfer, since it changes the item for everyone who has it; anyone else's still removes
   only their own access. Keeping a transcript the item hasn't got keeps it for streaming, and keeping
   what the item already is changes nothing (outcome `kept`). It is refused (409) while a task still
-  runs on the item.
-  - **A live row of the target type absorbs it** (`_fold_media_into`): access, tags and play history
+  runs on the item, and leaves the item's playlists in the same transaction, so a refusal leaves
+  them too.
+  - **A COMPLETE row of the target type absorbs it** (`_fold_media_into`); any other one, unless a
+    task still runs on it, is deleted out of the way, since folded into it the item would leave the
+    library (`_downgrade_target_row`). Folding moves access, tags and play history
     move over, the surviving row's rating stays and its resume position yields only to a later one,
     clips and download jobs are repointed, and blocks move when that row has none. The absorbed row is
     *hard* deleted: a DELETED row would make every later request of the URL 409 "previously deleted".

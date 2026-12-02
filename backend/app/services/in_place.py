@@ -14,13 +14,13 @@ from models import MediaDetails, MediaType, TaskStatus, utc_now
 from orchestrator import orch
 from repositories import media_access as ma_repo
 from repositories import media_details as md_repo
-from repositories import playlists as playlists_repo
 from repositories import task_records as tr_repo
 from repositories import transcript_blocks as tb_repo
 from tasks.media import IN_PLACE_BUSY_MESSAGE, start_in_place_chain
 
 ALREADY_INDEXED_MESSAGE = 'Already indexed: the transcript is in your Transcripts view'
 BEING_INDEXED_MESSAGE = 'Someone else is indexing this video; it replaces this entry when done'
+NOT_IN_LIBRARY_MESSAGE = 'This item is still being added, or was deleted; it has nothing to index'
 TRANSCRIPT_SLOT_HELD_MESSAGE = (
     "Another task holds this video's transcript. Retry or delete it in the Tasks tab."
 )
@@ -43,6 +43,11 @@ async def index_stream_in_place(media: MediaDetails, user_id: int) -> dict:
     so the item's owner is given that instead. A previous attempt that was cancelled still
     holds the URL's slot; this request is its owner asking again, so it is let go.
     """
+    if media.status != TaskStatus.COMPLETE:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={'message': NOT_IN_LIBRARY_MESSAGE},
+        )
     existing = await md_repo.get_media_details_by_url_and_media_type(
         media.url, MediaType.TRANSCRIPT.value
     )
@@ -79,16 +84,23 @@ async def index_stream_in_place(media: MediaDetails, user_id: int) -> dict:
 
 
 async def cancel_stream_indexing(media: MediaDetails) -> dict:
-    """Stop indexing a stream-only item in place. The item stays exactly as it was.
+    """Stop the transcript work linked to a stream-only item. The item stays as it was.
 
-    Its links to the cancelled records stay too, so its transcript cell shows the cancel
-    and the next Generate starts over.
+    That is its in-place indexing, both halves of it, or the transcript chained after a
+    download changing it into audio or video, whose download carries on. The links to the
+    cancelled records stay, so its transcript cell shows the cancel and the next Generate
+    starts over.
     """
-    running = [
-        record
-        for record in await _linked_transcript_records(media)
-        if record.status in md_repo.IN_PLACE_RUNNING_STATUSES
-    ]
+    linked = []
+    if media.download_task_record_id:
+        download = await tr_repo.get_task_by_id(media.download_task_record_id)
+        if download is not None and download.media_type == MediaType.TRANSCRIPT:
+            linked.append(download)
+    if media.transcript_task_record_id:
+        transcript = await tr_repo.get_task_by_id(media.transcript_task_record_id)
+        if transcript is not None:
+            linked.append(transcript)
+    running = [record for record in linked if record.status in md_repo.IN_PLACE_RUNNING_STATUSES]
     for record in running:
         await orch.cancel(record.task_id)
     downstream_cancelled = 0
@@ -137,8 +149,6 @@ async def downgrade(media: MediaDetails, target: MediaType) -> int:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail={'message': BUSY_DOWNGRADE_MESSAGE}
         )
-    # Playlists hold only items with a file.
-    await playlists_repo.remove_media_from_all_playlists(media.id)
     try:
         survivor = await asyncio.to_thread(md_repo.sync_downgrade_media, media.id, target)
     except md_repo.DowngradeBlocked as e:

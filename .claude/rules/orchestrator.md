@@ -281,8 +281,9 @@ can't state:
 - **The flip is one guarded transaction** (`sync_finish_in_place`): the row must still be the COMPLETE
   source type, or it is `GONE`. A target row of the URL that is COMPLETE or still running wins
   (`GRANTED`): the item's users get access to it and the download is deleted unless another row uses
-  the file. A leftover target row from a chain that ended only holds the key, so its access moves over
-  and it goes.
+  the file. A leftover target row from a chain that ended only holds the key, so it goes, its users
+  given the item; not when its owner skipped or deleted it, which the ordinary path deletes without
+  a grant too.
 - **Two chains must never run on one row**: the second would race the first's flip. Populate stands
   down on a busy row (`_take_in_place_row`), and `POST /ytdl/` 409s it up front.
 - **Cancelling an index from the item leaves its links**, so its transcript cell shows the cancel and
