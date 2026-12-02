@@ -23,10 +23,10 @@ import repositories.transcript_blocks as tb_repo
 from config import settings
 from database import db
 from logger import logger
-from models import MediaDetails, MediaType, TaskStatus, TranscriptBlock
+from models import NO_FILE_MEDIA_TYPES, MediaDetails, TaskStatus, TranscriptBlock
 from progress_publisher import publish_progress
 from services.embeddings import OnnxEmbedder
-from ytdlp.files import transcript_staging_base
+from ytdlp.files import find_staged_audio, transcript_staging_base
 from ytdlp.subtitles import find_subtitle_file, parse_subtitle_file
 
 # NOTE: faster_whisper is imported lazily inside the functions that use it.
@@ -561,10 +561,13 @@ def create_transcript_blocks(
     app_settings = settings_repo.sync_get_settings()
     whisper_model_name = settings.transcription.whisper_model
 
-    # A transcript-only item stages its captions by URL and may have no media file at all.
+    # A transcript-only item stages its captions by URL and may have no media file at all,
+    # and a stream-only item being indexed in place never records its staged audio.
     source_path = media_details.file_path
-    if media_details.media_type == MediaType.TRANSCRIPT and not source_path:
+    audio_path = media_details.file_path
+    if media_details.media_type in NO_FILE_MEDIA_TYPES and not source_path:
         source_path = transcript_staging_base(media_details.url)
+        audio_path = find_staged_audio(media_details.url)
 
     if force_recompute and media_details.file_path:
         cache_path = _get_whisper_cache_path(media_details.file_path)
@@ -597,12 +600,12 @@ def create_transcript_blocks(
     if result is not None:
         return result
 
-    if not media_details.file_path:
+    if not audio_path:
         msg = f'No usable captions and no media file to transcribe for {media_details.url}'
         raise FileNotFoundError(msg)
 
     return _run_fresh_transcription(
-        media_details.file_path,
+        audio_path,
         media_details.id,
         task_id,
         whisper_model_name,

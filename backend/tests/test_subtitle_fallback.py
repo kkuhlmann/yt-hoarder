@@ -185,7 +185,7 @@ def _run(primary_error, retry_outcomes=()):
         ydl,
         {'outtmpl': '/tmp/out.%(ext)s'},
         DownloadJobDTO(url=URL, generate_transcript=True),
-        None,
+        lambda: None,
         {},
         '',
         lambda _d: None,

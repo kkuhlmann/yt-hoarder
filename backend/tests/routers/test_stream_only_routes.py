@@ -258,13 +258,23 @@ def test_stats_and_groups_follow_all_types(authenticated_client, mixed):
 # -------------------------------------------------------- what a stream can't do
 
 
-def test_there_is_nothing_to_transcribe(authenticated_client):
+def test_generate_transcript_indexes_it_in_place(authenticated_client, monkeypatch):
+    """Nothing to transcribe, so the item becomes transcript-only through its own chain."""
+    chains = []
+    monkeypatch.setattr(
+        'repositories.task_records.dispatch_download_chain', lambda **kw: chains.append(kw)
+    )
     md = _media(_user_id(authenticated_client))
 
     response = authenticated_client.post(f'/media-details/transcripts/{md.id}/create')
 
-    assert response.status_code == 409
-    assert 'Index transcript' in response.json()['detail']
+    assert response.status_code == 200
+    (chain,) = chains
+    assert response.json() == {'task': chain['transcript_task_id'], 'status': 'QUEUED'}
+    assert chain['download_data']['media_type'] == 'TRANSCRIPT'
+    assert chain['download_data']['media_details']['id'] == md.id
+    row = _get(MediaDetails, md.id)
+    assert (row.media_type, row.status) == (MediaType.STREAM, TaskStatus.COMPLETE)
 
 
 def test_it_is_not_playable_but_embeds(authenticated_client):

@@ -28,6 +28,7 @@ from repositories import users as user_repo
 from repositories.task_records import DIRECT_DOWNLOAD_PRIORITY, SLOT_HOLDING_STATUSES
 from schemas import DownloadJobDTO, DownloadRequest
 from serializers import serialize_download_job
+from tasks.media import IN_PLACE_BUSY_MESSAGE
 from ytdlp.urls import normalize_video_url
 
 router = APIRouter()
@@ -146,45 +147,13 @@ async def download_media(
 
     await _refuse_superseded(dl_job, url, user_id)
 
-    existing_task = await tr_repo.find_one(
-        {
-            'task_type': TaskType.DOWNLOAD,
-            'download_job_url': url,
-            'media_type': media_type,
-            'status': _URL_BLOCKING_STATUSES,
-        }
-    )
+    shared, in_place_row = await _check_in_place(dl_job, url, user_id)
+    if shared is not None:
+        return shared
 
-    if existing_task is not None:
-        # A cancel deliberately keeps blocking this URL (see sync_release_cancelled_task_slot),
-        # and that applies to whoever asks next, not just the user who cancelled — so this
-        # branch comes before the ownership split.
-        if existing_task.status == TaskStatus.CANCELLED:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    'message': CANCELLED_RETRY_MESSAGE,
-                    'task_id': existing_task.task_id,
-                },
-            )
-        if existing_task.user_id == user_id:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    'message': 'Download task already exists',
-                    'task_id': existing_task.task_id,
-                },
-            )
-        existing_md = await _get_media_for_task(existing_task.id)
-        if existing_md and existing_md.id:
-            await media_access_repo.add_access(user_id, existing_md.id)
-            return {
-                'message': 'Another user is already downloading this media. Access granted.',
-                'media_details_id': existing_md.id,
-            }
-            # MediaDetails not created yet (task too early in chain) — let
-            # the download proceed; filter_completed_downloads handles cross-user
-            # dedup with access granting once the media is persisted.
+    active = await _answer_active_download(url, media_type, user_id)
+    if active is not None:
+        return active
 
     existing_md = await md_repo.get_media_details_by_url_and_media_type(url, media_type)
     if existing_md is not None:
@@ -247,7 +216,107 @@ async def download_media(
             user_id=user_id,
         )
     )
-    return {'task_id': placeholder_task_id}
+    # The caller's own item changes type rather than gaining a sibling row, which the
+    # client words differently.
+    return {
+        'task_id': placeholder_task_id,
+        'in_place_media_details_id': in_place_row.id if in_place_row else None,
+    }
+
+
+async def _answer_active_download(url: str, media_type: str | None, user_id: int) -> dict | None:
+    """409, or share the media with the caller, when a download of this URL holds its slot.
+
+    None when nothing does, or the one that does has no media row to share yet.
+    """
+    existing_task = await tr_repo.find_one(
+        {
+            'task_type': TaskType.DOWNLOAD,
+            'download_job_url': url,
+            'media_type': media_type,
+            'status': _URL_BLOCKING_STATUSES,
+        }
+    )
+
+    if existing_task is not None:
+        # A cancel deliberately keeps blocking this URL (see sync_release_cancelled_task_slot),
+        # and that applies to whoever asks next, not just the user who cancelled — so this
+        # branch comes before the ownership split.
+        if existing_task.status == TaskStatus.CANCELLED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    'message': CANCELLED_RETRY_MESSAGE,
+                    'task_id': existing_task.task_id,
+                },
+            )
+        if existing_task.user_id == user_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    'message': 'Download task already exists',
+                    'task_id': existing_task.task_id,
+                },
+            )
+        existing_md = await _get_media_for_task(existing_task.id)
+        if existing_md and existing_md.id:
+            await media_access_repo.add_access(user_id, existing_md.id)
+            return {
+                'message': 'Another user is already downloading this media. Access granted.',
+                'media_details_id': existing_md.id,
+            }
+    # MediaDetails not created yet (task too early in chain) — let the download proceed;
+    # filter_completed_downloads handles cross-user dedup with access granting once the
+    # media is persisted.
+    return None
+
+
+async def _check_in_place(
+    dl_job: DownloadRequest, url: str, user_id: int
+) -> tuple[dict | None, MediaDetails | None]:
+    """(a response to send now, or None; the caller's own row this request changes in place).
+
+    409s when that row is still being changed by an earlier request: the pipeline would
+    only stand down on it.
+    """
+    if dl_job.download_playlist:
+        return None, None
+    shared = await _share_row_being_indexed(url, dl_job.media_type, user_id)
+    if shared is not None:
+        return shared, None
+    row = await md_repo.get_owned_in_place_candidate(url, user_id, dl_job.media_type)
+    if row is not None and await md_repo.is_busy(row.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={'message': IN_PLACE_BUSY_MESSAGE, 'media_details_id': row.id},
+        )
+    return None, row
+
+
+async def _share_row_being_indexed(
+    url: str, media_type: MediaType | None, user_id: int
+) -> dict | None:
+    """Answer a transcript-only request for a URL whose stream-only row is being indexed.
+
+    That chain's download record is COMPLETE once it has staged, so the slot check below
+    no longer sees it while its transcript runs. The caller gets the row being indexed, or a
+    409 if they have it already.
+    """
+    if media_type != MediaType.TRANSCRIPT:
+        return None
+    row = await md_repo.get_row_changing_to(url, MediaType.TRANSCRIPT)
+    if row is None:
+        return None
+    if await media_access_repo.user_can_access_media(user_id, row):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={'message': 'This video is already being indexed', 'media_details_id': row.id},
+        )
+    await media_access_repo.add_access(user_id, row.id)
+    return {
+        'message': 'Another user is already indexing this media. Access granted.',
+        'media_details_id': row.id,
+    }
 
 
 async def _create_resolving_placeholder(

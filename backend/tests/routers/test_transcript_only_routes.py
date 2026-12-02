@@ -320,22 +320,39 @@ def test_a_non_youtube_source_has_nothing_to_embed(authenticated_client):
 # --------------------------------------------------------------- delete and re-index
 
 
-def test_deleting_a_transcript_only_item_always_drops_its_transcript(authenticated_client):
+def test_deleting_a_transcript_only_item_drops_its_transcript(authenticated_client):
     md = _media(_user_id(authenticated_client))
     _blocks(md.id, 'gone')
+
+    response = authenticated_client.delete(f'/media-details/{md.id}')
+
+    assert response.status_code == 204
+    assert _block_texts(md.id) == []
+    assert _get(MediaDetails, md.id).status == TaskStatus.DELETED
+
+
+def test_keeping_the_transcript_of_a_transcript_only_item_changes_nothing(authenticated_client):
+    md = _media(_user_id(authenticated_client))
+    _blocks(md.id, 'kept')
 
     response = authenticated_client.delete(f'/media-details/{md.id}?keep_transcripts=true')
 
     assert response.status_code == 204
+    row = _get(MediaDetails, md.id)
+    assert (row.media_type, row.status) == (MediaType.TRANSCRIPT, TaskStatus.COMPLETE)
+    assert _block_texts(md.id) == ['kept']
+
+
+def _block_texts(media_id: int) -> list[str]:
     session = db.get_sync_session()
     try:
-        remaining = session.execute(
-            select(TranscriptBlock).where(TranscriptBlock.media_details_id == md.id)
-        ).all()
+        return list(
+            session.execute(
+                select(TranscriptBlock.text).where(TranscriptBlock.media_details_id == media_id)
+            ).scalars()
+        )
     finally:
         session.close()
-    assert remaining == []
-    assert _get(MediaDetails, md.id).status == TaskStatus.DELETED
 
 
 # A thumbnail lives exactly as long as the media file or the transcript does.
@@ -368,36 +385,125 @@ def downloaded(staging, tmp_path, authenticated_client):
     return make
 
 
-def test_deleting_but_keeping_the_transcript_keeps_the_thumbnail(authenticated_client, downloaded):
+@pytest.mark.parametrize('param', ['keep=TRANSCRIPT', 'keep_transcripts=true'])
+def test_keeping_the_transcript_makes_the_video_transcript_only(
+    authenticated_client, downloaded, param
+):
     md = downloaded()
     sidecar = md.thumbnail_path
 
-    authenticated_client.delete(f'/media-details/{md.id}?keep_transcripts=true')
+    response = authenticated_client.delete(f'/media-details/{md.id}?{param}')
 
-    kept = kept_thumbnail_path(URL, MediaType.VIDEO)
-    assert _get(MediaDetails, md.id).thumbnail_path == kept
+    assert response.status_code == 204
+    row = _get(MediaDetails, md.id)
+    assert (row.media_type, row.status) == (MediaType.TRANSCRIPT, TaskStatus.COMPLETE)
+    assert (row.file_path, row.file_size_bytes) == (None, None)
+    assert row.dismissed_media_types == ['VIDEO']
+    assert _block_texts(md.id) == ['kept']
+    kept = kept_thumbnail_path(URL, MediaType.TRANSCRIPT)
+    assert row.thumbnail_path == kept
     assert os.path.isfile(kept)
     assert not os.path.exists(sidecar)
     assert not os.path.exists(md.file_path)
 
 
 @pytest.mark.parametrize(
-    ('keep', 'transcribed'),
+    ('param', 'transcribed'),
     [
-        pytest.param('false', True, id='transcript-dropped'),
-        pytest.param('true', False, id='no-transcript-to-keep'),
+        pytest.param('keep=STREAM', True, id='streaming-asked-for'),
+        pytest.param('keep=TRANSCRIPT', False, id='no-transcript-to-keep'),
     ],
 )
-def test_with_no_transcript_left_the_thumbnail_goes_with_the_file(
-    authenticated_client, downloaded, keep, transcribed
+def test_keeping_it_for_streaming_drops_file_and_transcript(
+    authenticated_client, downloaded, param, transcribed
 ):
     md = downloaded(transcribed=transcribed)
 
-    authenticated_client.delete(f'/media-details/{md.id}?keep_transcripts={keep}')
+    response = authenticated_client.delete(f'/media-details/{md.id}?{param}')
 
-    assert _get(MediaDetails, md.id).thumbnail_path is None
+    assert response.status_code == 204
+    row = _get(MediaDetails, md.id)
+    assert (row.media_type, row.status, row.file_path) == (
+        MediaType.STREAM,
+        TaskStatus.COMPLETE,
+        None,
+    )
+    assert _block_texts(md.id) == []
+    assert row.transcript_task_record_id is None
+    expected = ['TRANSCRIPT', 'VIDEO'] if transcribed else ['VIDEO']
+    assert row.dismissed_media_types == expected
+    kept = kept_thumbnail_path(URL, MediaType.STREAM)
+    assert row.thumbnail_path == kept
+    assert os.path.isfile(kept)
+    assert not os.path.exists(md.file_path)
+
+
+def test_a_plain_delete_takes_the_thumbnail_with_the_file(authenticated_client, downloaded):
+    md = downloaded()
+
+    authenticated_client.delete(f'/media-details/{md.id}')
+
+    row = _get(MediaDetails, md.id)
+    assert (row.status, row.thumbnail_path) == (TaskStatus.DELETED, None)
     assert not os.path.exists(md.thumbnail_path)
-    assert not os.path.exists(kept_thumbnail_path(URL, MediaType.VIDEO))
+    assert _block_texts(md.id) == []
+
+
+def test_a_downgrade_leaves_every_playlist(authenticated_client, downloaded):
+    from models import Playlist, PlaylistMedia
+
+    md = downloaded()
+    (playlist,) = _add(Playlist(name='Talks', user_id=md.owner_id))
+    _add(PlaylistMedia(playlist_id=playlist.id, media_details_id=md.id, position=0))
+
+    authenticated_client.delete(f'/media-details/{md.id}?keep=TRANSCRIPT')
+
+    session = db.get_sync_session()
+    try:
+        assert session.execute(select(PlaylistMedia)).first() is None
+    finally:
+        session.close()
+
+
+def test_a_shared_users_delete_only_removes_their_access(authenticated_client, downloaded):
+    """Keeping part of an item is its owner's choice; anyone else just lets go of it."""
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    md = downloaded()
+    user2_id = authenticated_client.post(
+        '/auth/register', json={'username': 'user2', 'password': 'pass123'}
+    ).json()['id']
+    authenticated_client.post(f'/auth/users/{user2_id}/approve')
+    _add(MediaAccess(user_id=user2_id, media_details_id=md.id))
+    client2 = TestClient(app)
+    client2.post('/auth/login', json={'username': 'user2', 'password': 'pass123'})
+
+    response = client2.delete(f'/media-details/{md.id}?keep=TRANSCRIPT')
+
+    assert response.status_code == 204
+    row = _get(MediaDetails, md.id)
+    assert (row.media_type, row.status) == (MediaType.VIDEO, TaskStatus.COMPLETE)
+    assert os.path.isfile(md.file_path)
+    session = db.get_sync_session()
+    try:
+        holders = session.execute(
+            select(MediaAccess.user_id).where(MediaAccess.media_details_id == md.id)
+        ).scalars()
+        assert user2_id not in set(holders)
+    finally:
+        session.close()
+
+
+def _deleted_with_kept_transcript(owner_id: int) -> MediaDetails:
+    """A video deleted with its transcript kept, as deletes left them before downgrades."""
+    kept = _write(kept_thumbnail_path(URL, MediaType.VIDEO))
+    md = _media(
+        owner_id, media_type=MediaType.VIDEO, status=TaskStatus.DELETED, thumbnail_path=kept
+    )
+    _blocks(md.id, 'kept')
+    return md
 
 
 def test_deleting_a_transcript_only_item_deletes_its_thumbnail(authenticated_client, staging):
@@ -405,18 +511,17 @@ def test_deleting_a_transcript_only_item_deletes_its_thumbnail(authenticated_cli
     md = _media(_user_id(authenticated_client), thumbnail_path=thumb)
     _blocks(md.id, 'gone')
 
-    authenticated_client.delete(f'/media-details/{md.id}?keep_transcripts=true')
+    authenticated_client.delete(f'/media-details/{md.id}')
 
     assert _get(MediaDetails, md.id).thumbnail_path is None
     assert not os.path.exists(thumb)
 
 
 def test_deleting_the_transcript_of_a_deleted_video_deletes_its_thumbnail(
-    authenticated_client, downloaded
+    authenticated_client, staging
 ):
-    md = downloaded()
-    authenticated_client.delete(f'/media-details/{md.id}?keep_transcripts=true')
-    kept = _get(MediaDetails, md.id).thumbnail_path
+    md = _deleted_with_kept_transcript(_user_id(authenticated_client))
+    kept = md.thumbnail_path
 
     response = authenticated_client.delete(f'/media-details/{md.id}/transcripts')
 
@@ -436,10 +541,9 @@ def test_deleting_the_transcript_of_a_downloaded_video_keeps_its_thumbnail(
     assert os.path.isfile(md.thumbnail_path)
 
 
-def test_a_permanent_delete_deletes_the_kept_thumbnail(authenticated_client, downloaded):
-    md = downloaded()
-    authenticated_client.delete(f'/media-details/{md.id}?keep_transcripts=true')
-    kept = _get(MediaDetails, md.id).thumbnail_path
+def test_a_permanent_delete_deletes_the_kept_thumbnail(authenticated_client, staging):
+    md = _deleted_with_kept_transcript(_user_id(authenticated_client))
+    kept = md.thumbnail_path
 
     response = authenticated_client.delete(f'/media-details/{md.id}/hard')
 

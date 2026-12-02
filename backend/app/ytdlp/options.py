@@ -173,6 +173,22 @@ class YtPostProcessor(PostProcessor):
         return [], info
 
 
+class CapturePathPostProcessor(PostProcessor):
+    """Remembers where yt-dlp put the finished file, writing nothing to the database.
+
+    For a download that changes an item in place, which takes its file only once the
+    change lands (see tasks.downloads._finish_in_place_download).
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.file_path: str | None = None
+
+    def run(self, info):
+        self.file_path = info['filepath']
+        return [], info
+
+
 class YtDlLogger:
     def debug(self, msg):
         logger.debug(msg)

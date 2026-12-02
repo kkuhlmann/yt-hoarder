@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from logger import logger
 from models import (
+    IN_PLACE_SOURCES,
     NO_FILE_MEDIA_TYPES,
     DownloadJob,
     MediaDetails,
@@ -16,6 +17,7 @@ from models import (
     TaskRecord,
     TaskStatus,
     TaskType,
+    is_in_place,
     utc_now,
 )
 from progress_publisher import publish_status_change
@@ -26,7 +28,7 @@ from repositories import subscription_access as subscription_access_repo
 from repositories import task_records as tr_repo
 from repositories import users as user_repo
 from repositories.task_records import DIRECT_DOWNLOAD_PRIORITY, SUBSCRIPTION_DOWNLOAD_PRIORITY
-from schemas import DownloadJobDTO, MediaDetailsDTO
+from schemas import DownloadJobDTO, MediaDetailsDTO, apply_media_type_defaults
 from serializers import (
     deserialize_download_job,
     media_details_to_dto,
@@ -340,6 +342,17 @@ def _resolve_live_media_details_id(
     """
     if not (dto.media_details and dto.media_details.id):
         return False, None
+    if is_in_place(dto.media_type, dto.media_details.media_type):
+        # The row keeps its old type until the change lands, so it is found by id.
+        current_md = md_repo.sync_get_media_details_by_id(dto.media_details.id)
+        if (
+            current_md is None
+            or current_md.media_type != dto.media_details.media_type
+            or current_md.status != TaskStatus.COMPLETE
+        ):
+            logger.info(f'Skipping in-place change of {dto.url}: the item changed meanwhile')
+            return True, None
+        return False, current_md.id
     current_md = md_repo.sync_get_media_details_by_url_and_media_type(dto.url, media_type)
     if current_md is None:
         logger.info(
@@ -904,6 +917,100 @@ def _load_superseded_jobs(
     }
 
 
+DISMISSED_MESSAGE = 'You removed this from the item; its subscription leaves it out'
+CHANGING_MESSAGE = 'This item is already being changed into this type'
+
+
+def _load_dismissed_jobs(
+    dtos: list[DownloadJobDTO],
+) -> set[tuple[int | None, str, MediaType]]:
+    """(user_id, url, media_type) of the subscription jobs asking for a type the item's
+    owner dropped from it (see MediaDetails.dismissed_media_types), one query per user and
+    type. Direct requests are never dropped for it: asking again is how a user gets it back.
+    """
+    urls_by_key: dict[tuple[int | None, MediaType], list[str]] = {}
+    for dto in dtos:
+        if dto.subscription_id and dto.media_type:
+            key = (dto.user_id, MediaType(dto.media_type))
+            urls_by_key.setdefault(key, []).append(dto.url)
+    return {
+        (user_id, url, media_type)
+        for (user_id, media_type), urls in urls_by_key.items()
+        for url in md_repo.sync_get_dismissed_urls(urls, user_id, media_type)
+    }
+
+
+def _load_rows_changing(dtos: list[DownloadJobDTO]) -> dict[tuple[str, MediaType], MediaDetails]:
+    """(url, media_type) -> the no-file row an in-place chain is turning into that type.
+
+    That row is the URL's row of the type from here on, but nothing of the type exists
+    under the key _load_existing_media looks up until the change lands.
+    """
+    urls_by_type: dict[MediaType, list[str]] = {}
+    for dto in dtos:
+        if dto.media_type in IN_PLACE_SOURCES and not dto.download_playlist:
+            urls_by_type.setdefault(MediaType(dto.media_type), []).append(dto.url)
+    return {
+        (url, media_type): row
+        for media_type, urls in urls_by_type.items()
+        for url, row in md_repo.sync_get_rows_changing_to(urls, media_type).items()
+    }
+
+
+def _load_subscription_candidates(
+    dtos: list[DownloadJobDTO],
+) -> dict[tuple[int | None, str, MediaType], MediaDetails]:
+    """(user_id, url, media_type) -> the subscriber's own row a subscription job would change."""
+    urls_by_key: dict[tuple[int, MediaType], list[str]] = {}
+    for dto in dtos:
+        if dto.subscription_id and dto.user_id and dto.media_type in IN_PLACE_SOURCES:
+            urls_by_key.setdefault((dto.user_id, MediaType(dto.media_type)), []).append(dto.url)
+    return {
+        (user_id, url, media_type): row
+        for (user_id, media_type), urls in urls_by_key.items()
+        for url, row in md_repo.sync_get_owned_in_place_candidates(
+            urls, user_id, media_type
+        ).items()
+    }
+
+
+def _date_filtered(subscription, md) -> bool:
+    """The subscription's date filter excludes this video."""
+    return bool(
+        subscription
+        and subscription.date_filter is not None
+        and md
+        and md.release_timestamp
+        and md.release_timestamp <= subscription.date_filter
+    )
+
+
+def _duration_filtered(subscription, md) -> bool:
+    """The subscription's duration bounds exclude this video. Unknown durations pass."""
+    if not subscription or not md or md.duration is None:
+        return False
+    min_dur = subscription.min_duration_seconds
+    max_dur = subscription.max_duration_seconds
+    return (min_dur is not None and md.duration < min_dur) or (
+        max_dur is not None and md.duration > max_dur
+    )
+
+
+def _hand_job_to_changing_row(dto: DownloadJobDTO, row: MediaDetails) -> None:
+    """A job for a type an in-place chain is already producing: share that row instead."""
+    if dto.user_id and dto.user_id != row.owner_id:
+        _grant_media_access(
+            dto.user_id,
+            row.id,
+            source_type=SourceType.SUBSCRIPTION if dto.subscription_id else SourceType.DIRECT,
+            source_id=dto.subscription_id or 0,
+            subscription_id=dto.subscription_id,
+        )
+    else:
+        _grant_shared_subscription_access(row.id, dto.subscription_id)
+    tr_repo.sync_retire_placeholder(dto.placeholder_task_id, TaskStatus.SKIPPED, CHANGING_MESSAGE)
+
+
 def filter_completed_downloads_impl(dl_jobs: list[dict] | None) -> list[dict]:
     """Drop jobs whose media already exists, is active, or isn't due yet; grant dedup access.
 
@@ -913,16 +1020,43 @@ def filter_completed_downloads_impl(dl_jobs: list[dict] | None) -> list[dict]:
     dtos = _normalize_jobs(dl_jobs or [])
     existing = _load_existing_media(dtos)
     superseded = _load_superseded_jobs(dtos)
+    dismissed = _load_dismissed_jobs(dtos)
+    changing = _load_rows_changing(dtos)
+    candidates = _load_subscription_candidates(dtos)
 
     filtered_dl_jobs = []
     for dto in dtos:
-        if (dto.user_id, dto.url, dto.media_type) in superseded:
+        job_key = (dto.user_id, dto.url, dto.media_type)
+        if job_key in superseded:
             logger.debug(f'Skipping {dto.media_type} {dto.url} - superseded by fuller media')
             tr_repo.sync_retire_placeholder(
                 dto.placeholder_task_id,
                 TaskStatus.SKIPPED,
                 _SUPERSEDED_MESSAGES[MediaType(dto.media_type)],
             )
+            continue
+
+        if job_key in dismissed:
+            logger.debug(f'Skipping {dto.media_type} {dto.url} - its owner removed that type')
+            tr_repo.sync_retire_placeholder(
+                dto.placeholder_task_id, TaskStatus.SKIPPED, DISMISSED_MESSAGE
+            )
+            continue
+
+        changing_row = changing.get((dto.url, dto.media_type))
+        if changing_row is not None:
+            logger.debug(f'Skipping {dto.media_type} {dto.url} - its row is changing into it')
+            _hand_job_to_changing_row(dto, changing_row)
+            continue
+
+        candidate = candidates.get(job_key)
+        if candidate is not None and (
+            _date_filtered(dto.subscription, candidate)
+            or _duration_filtered(dto.subscription, candidate)
+        ):
+            # Populate would only filter it out again: an item changed in place persists
+            # no SKIPPED row to stop the next tick asking.
+            logger.debug(f'Skipping {dto.url} - filtered by subscription {dto.subscription_id}')
             continue
 
         md = existing.get((dto.url, dto.media_type.value if dto.media_type else None))
@@ -1380,6 +1514,52 @@ def _handle_playlist_creation(dto: DownloadJobDTO) -> None:
             logger.debug(f'Added media {media_id} to playlist {playlist.id} at position {position}')
 
 
+IN_PLACE_BUSY_MESSAGE = 'This item is already changing; try again when that finishes'
+
+
+def _take_in_place_row(dto: DownloadJobDTO) -> DownloadJobDTO | None:
+    """Point the job at the user's own no-file row of this URL, when the request changes it.
+
+    The row then turns into the requested type in place (models.is_in_place) instead of a
+    second row being made. Nothing changes when the user has no such row, or when a row of
+    the requested type is already there or on its way, which the ordinary path handles.
+    Returns None, having retired the placeholder, when the row is still being changed by
+    an earlier request: two chains on one row would race each other's flip.
+    """
+    if dto.download_playlist or dto.media_type not in IN_PLACE_SOURCES:
+        return dto
+    candidate = md_repo.sync_get_owned_in_place_candidates(
+        [dto.url], dto.user_id, dto.media_type
+    ).get(dto.url)
+    if candidate is None:
+        return dto
+    target_row = md_repo.sync_get_media_details_by_url_and_media_type(dto.url, dto.media_type.value)
+    if target_row is not None and (
+        target_row.status == TaskStatus.COMPLETE or md_repo.sync_is_busy(target_row.id)
+    ):
+        return dto
+    if md_repo.sync_is_busy(candidate.id):
+        logger.info(f'Not changing {dto.url} in place: an earlier change is still running')
+        tr_repo.sync_retire_placeholder(
+            dto.placeholder_task_id, TaskStatus.SKIPPED, IN_PLACE_BUSY_MESSAGE
+        )
+        return None
+
+    _grant_shared_subscription_access(candidate.id, dto.subscription_id)
+    update: dict = {
+        'media_details': media_details_to_dto(candidate),
+        'existing_media_details_id': candidate.id,
+        'pending_media_details': None,
+        'channel': dto.channel or candidate.channel,
+        'title': dto.title or candidate.title,
+    }
+    if candidate.media_type == MediaType.TRANSCRIPT:
+        # Its transcript stays on the row; transcribing the download would only repeat it.
+        update['generate_transcript'] = False
+    logger.info(f'Changing {candidate.media_type.value} {dto.url} into {dto.media_type.value}')
+    return dto.model_copy(update=update)
+
+
 def populate_media_details_impl(dl_job: dict) -> dict | None:
     """
     Populates media details (channel, title, release_timestamp) and filters on upload date.
@@ -1394,6 +1574,18 @@ def populate_media_details_impl(dl_job: dict) -> dict | None:
     dto = _resolve_and_validate_url(dto)
     if dto is None:
         return None
+
+    dto = _take_in_place_row(dto)
+    if dto is None:
+        return None
+    if dto.media_details and is_in_place(dto.media_type, dto.media_details.media_type):
+        # The row already has its metadata, and playlists hold only items with a file, so
+        # the playlist add waits for the change to land (see tasks.downloads).
+        dto = _apply_date_filter(dto)
+        if dto is None:
+            return None
+        dto = _apply_duration_filter(dto)
+        return serialize_download_job(dto) if dto else None
 
     # Step 2: Fetch or reuse existing MediaDetails
     dto = _fetch_or_reuse_media_details(dto)
@@ -1572,6 +1764,16 @@ def create_download_and_transcript_chains_impl(download_job: dict) -> dict:
         )
         return {'download_queued': False, 'transcript_queued': create_transcript_task}
 
+    if dto.media_type == MediaType.TRANSCRIPT and not create_transcript_task:
+        # Its transcript slot is held by another chain. Staging alone would leave the item
+        # in POSTPROCESSING with no transcript job ever coming to end it.
+        tr_repo.sync_retire_placeholder(
+            dto.placeholder_task_id,
+            TaskStatus.SKIPPED,
+            'Another task is already transcribing this video',
+        )
+        return {'download_queued': False, 'transcript_queued': False}
+
     result = _persist_download_chain_state(
         dto, create_download_task, create_transcript_task, create_sprite_task
     )
@@ -1595,4 +1797,31 @@ def create_download_and_transcript_chains_impl(download_job: dict) -> dict:
         user_id=dto.user_id,
     )
 
-    return {'download_queued': create_download_task, 'transcript_queued': create_transcript_task}
+    return {
+        'download_queued': create_download_task,
+        'transcript_queued': create_transcript_task,
+        'download_task_id': download_task_id,
+        'transcript_task_id': transcript_task_id,
+    }
+
+
+def start_in_place_chain(media: MediaDetails, target: MediaType, user_id: int) -> dict:
+    """Start changing `media` into `target` in place, for a request made on the item itself.
+
+    The same chain an owner's download request gets from populate (see _take_in_place_row),
+    built from the row it already has instead of resolving the URL again.
+    """
+    dto = DownloadJobDTO(
+        url=media.url,
+        media_type=target,
+        audio_only=target != MediaType.VIDEO,
+        generate_transcript=target == MediaType.TRANSCRIPT,
+        user_id=user_id,
+        channel=media.channel,
+        title=media.title,
+        media_details=media_details_to_dto(media),
+        existing_media_details_id=media.id,
+        priority=DIRECT_DOWNLOAD_PRIORITY,
+    )
+    apply_media_type_defaults(dto)
+    return create_download_and_transcript_chains_impl(serialize_download_job(dto))

@@ -7,7 +7,7 @@ Each job kind gets a hooks class; the job wrapper invokes:
 """
 
 from logger import logger
-from models import MediaType, TaskStatus, utc_now
+from models import MediaType, TaskStatus, is_in_place, utc_now
 from orchestrator.error_codes import classify_error
 from progress_publisher import publish_status_change
 from repositories import clips as clips_repo
@@ -136,6 +136,20 @@ class DownloadHooks(BaseStatusHooks):
     def get_user_id(self, args):
         return args[0].get('user_id') if args else None
 
+    @staticmethod
+    def _changes_in_place(args) -> bool:
+        job = args[0] if args else {}
+        return is_in_place(
+            job.get('media_type'), (job.get('media_details') or {}).get('media_type')
+        )
+
+    def _update_entity_status(self, args, status):
+        # An item changing type keeps its own status, and stays what it was, until the
+        # change lands; its progress is the record's.
+        if self._changes_in_place(args):
+            return
+        super()._update_entity_status(args, status)
+
     def on_success(self, retval, task_id, args, kwargs):
         # Download uses retval for id on success, not args
         user_id = self.get_user_id(args)
@@ -156,8 +170,11 @@ class DownloadHooks(BaseStatusHooks):
             return
 
         # A transcript-only item has only staged its captions or audio; it is COMPLETE once
-        # TranscriptHooks has its transcript, and has no file for a sprite sheet.
-        transcript_only = retval.get('media_type') == MediaType.TRANSCRIPT
+        # TranscriptHooks has its transcript, and has no file for a sprite sheet. So is a
+        # stream-only item being indexed in place, which stays as it is until then.
+        job = args[0] if args else {}
+        indexing_in_place = is_in_place(job.get('media_type'), retval.get('media_type'))
+        transcript_only = indexing_in_place or retval.get('media_type') == MediaType.TRANSCRIPT
         status_msg = 'Staged for transcription' if transcript_only else 'Download completed'
         tr_repo.sync_update_one(
             task_id,
@@ -167,7 +184,9 @@ class DownloadHooks(BaseStatusHooks):
                 'percent_complete': 100,
             },
         )
-        if transcript_only:
+        if indexing_in_place:
+            pass
+        elif transcript_only:
             md_repo.sync_update_one(retval['id'], {'status': TaskStatus.POSTPROCESSING.value})
         else:
             md_repo.sync_update_one(
@@ -229,8 +248,9 @@ class DownloadHooks(BaseStatusHooks):
         self._discard_transcript_staging(args)
 
         # before_start left the row IN_PROGRESS; give it the terminal status the
-        # other lifecycle hooks all write, so it doesn't claim to be downloading.
-        if url:
+        # other lifecycle hooks all write, so it doesn't claim to be downloading. An item
+        # changing in place was never touched, and stays what it was.
+        if url and not self._changes_in_place(args):
             md_repo.sync_mark_download_cancelled(url, job.get('media_type') or md.get('media_type'))
 
 
@@ -291,7 +311,12 @@ class TranscriptHooks(StatusHooks):
         Not called on retry, which needs the staged captions or audio again.
         """
         md = args[0] if args else {}
-        if md.get('media_type') != MediaType.TRANSCRIPT or not md.get('url'):
+        if not md.get('url'):
+            return
+        if md.get('media_type') == MediaType.STREAM:
+            TranscriptHooks._finish_indexing_in_place(md, status)
+            return
+        if md.get('media_type') != MediaType.TRANSCRIPT:
             return
         thumbnail_path = None
         if status == TaskStatus.COMPLETE:
@@ -304,6 +329,45 @@ class TranscriptHooks(StatusHooks):
         md_repo.sync_finish_transcript_only(md['url'], status, thumbnail_path=thumbnail_path)
         logger.info(
             f'Transcript-only {md["url"]} ended {status.value}; deleted {removed} staged file(s)'
+        )
+
+    @staticmethod
+    def _finish_indexing_in_place(md: dict, status: TaskStatus) -> None:
+        """End a stream-only item's in-place indexing: only now does it become transcript-only.
+
+        Any other ending leaves the stream as it was, minus what was staged or transcribed.
+        A failed or cancelled chain stays linked, so the item's transcript cell offers the retry.
+        """
+        from repositories import transcript_blocks as tb_repo
+
+        url, media_id = md['url'], md.get('id')
+        outcome = None
+        # A job that produced no passages must not end the item as a transcript of nothing.
+        if (
+            status == TaskStatus.COMPLETE
+            and media_id
+            and tb_repo.sync_has_transcript_blocks(media_id)
+        ):
+            outcome = md_repo.sync_finish_in_place(media_id, MediaType.STREAM, MediaType.TRANSCRIPT)
+        if outcome == md_repo.InPlaceOutcome.FLIPPED:
+            row = md_repo.sync_get_media_details_by_id(media_id)
+            source = (
+                row.thumbnail_path if row and row.thumbnail_path else staged_thumbnail_path(url)
+            )
+            # Before the staging delete below, which would take a staged thumbnail with it.
+            kept = move_thumbnail(source, kept_thumbnail_path(url, MediaType.TRANSCRIPT))
+            if kept:
+                md_repo.sync_update_one(media_id, {'thumbnail_path': kept})
+        elif media_id:
+            tb_repo.sync_delete_transcript_block_by_media_details_id(media_id)
+            if status == TaskStatus.COMPLETE:
+                # A transcript that landed elsewhere (another row of the URL won) or came out
+                # empty: linked, the job's COMPLETE would read as this stream's transcript.
+                md_repo.sync_update_one(media_id, {'transcript_task_record_id': None})
+        removed = delete_transcript_staging(url)
+        logger.info(
+            f'Indexing stream-only {url} in place ended {status.value} '
+            f'({outcome.value if outcome else "no change"}); deleted {removed} staged file(s)'
         )
 
 

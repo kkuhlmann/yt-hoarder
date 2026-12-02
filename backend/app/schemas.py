@@ -305,6 +305,8 @@ class BulkMediaDeleteRequest(BaseModel):
     """Request body for deleting multiple media items in one call."""
 
     media_details_ids: list[int]
+    # What an owner's delete leaves of each item; see DELETE /media-details/{id}.
+    keep: MediaType | None = None
     keep_transcripts: bool = False
 
 
