@@ -26,7 +26,8 @@ import { SubscriptionType } from "@/app/types/SubscriptionsOptions"
 import { useAuth } from "@/app/context/AuthContext"
 import { startJobPolling } from "@/app/jobStatusService"
 import { qualityLabel } from "./downloadOptions"
-import { NO_FILE_TYPE_LABELS, isNoFileType } from "@/app/lib/mediaScope"
+import { isNoFileType } from "@/app/lib/mediaScope"
+import { MediaTypeIcon } from "./data/Thumb"
 
 type SubscriptionsTableProps = {
   subscriptions: SubscriptionType[]
@@ -39,8 +40,6 @@ type SubscriptionsTableProps = {
 }
 
 const keepsNoMedia = (sub: SubscriptionType) => isNoFileType(sub.media_type)
-
-const typeLabel = (sub: SubscriptionType) => NO_FILE_TYPE_LABELS[sub.media_type] ?? sub.media_type
 
 const subscriptionQuality = (sub: SubscriptionType) =>
   keepsNoMedia(sub)
@@ -246,13 +245,11 @@ export function SubscriptionsTable({
       breakpoint: "lg",
       mobile: "badge",
       renderMobile: (sub) => (
-        <Badge variant="outline" className="text-[10px] font-mono">
-          {typeLabel(sub)}
-        </Badge>
+        <MediaTypeIcon mediaType={sub.media_type} className="h-3.5 w-3.5 shrink-0 text-text-muted" />
       ),
       render: (sub) => (
         <Badge variant="outline" className="text-xs font-mono">
-          {typeLabel(sub)}
+          {sub.media_type}
         </Badge>
       ),
     },
