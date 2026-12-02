@@ -5,8 +5,7 @@ paths:
 
 # yt-dlp configuration
 
-Root `AGENTS.md` carries the Deno requirement and the "defaults live in `models.py`" rule. For a
-download that is failing right now — empty files, 403s, `Signature solving failed`, a video stuck as
+For a download that is failing right now — empty files, 403s, `Signature solving failed`, a video stuck as
 not-yet-released — use the `yt-dlp-diagnostics` skill, which goes deeper than this file.
 
 **Bumping yt-dlp is a review, not a lock refresh — use the `upgrading-yt-dlp` skill.** The app

@@ -12,9 +12,22 @@ paths:
 
 # Images, compose, Taskfile and configuration plumbing
 
-Root `AGENTS.md` carries the compose-file structure and the `config.yml` > env var > default rule.
-This is everything that only matters when you are editing the build, release or config machinery.
+Everything that only matters when you are editing the build, release or config machinery.
 See also `docs/RELEASING.md` for the human release procedure.
+
+**`DENO_VERSION` in `Dockerfile.prod` must stay ≥2.3.0**: yt-dlp needs it to solve YouTube's `sig`/`n`
+challenges, and a too-old Deno surfaces as `Signature solving failed` → `Requested format is not
+available`. Bumps come from a workflow, not Dependabot (`ytdlp.md`).
+
+## Compose files
+
+**Three runnable compose files, one shared base.** `docker-compose.common.yml` holds `postgres` and
+`backend-common`, plus `backend-prod-common` — which extends `backend-common` via a *same-file*
+`extends` (no `file:` key, resolved against common.yml rather than whichever file `-f` named) and
+carries the prod runtime: the `command:`, `stop_grace_period`, and the 60s healthcheck `start_period`.
+`docker-compose.prod.yml` and `docker-compose.published.yml` each extend that and add only where the
+image comes from. The chain exists so the released stack cannot boot differently from the one
+contributors test — moving `command:` back into either leaf reintroduces exactly that drift.
 
 ## Adding a Taskfile target that touches a container — three traps
 
@@ -91,6 +104,16 @@ MKL/oneDNN, which is why `transcript.py`'s hardcoded `compute_type='int8'` is th
 slower than comparable x86.
 
 ## Configuration plumbing
+
+**Priority is `config.yml` > env var > default, which is the opposite of what you'd expect.**
+Double-underscore env vars (`DATABASE__URL`,
+`TASKS__PURGE_ON_STARTUP`) fill in only what `config.yml` leaves *unset*:
+`_create_settings_from_yaml` passes each YAML section as constructor kwargs, and pydantic-settings
+ranks `init_settings` above `env_settings`. `test_yaml_values_take_precedence_over_env`
+(`tests/test_config.py`) pins this. Don't "fix" it without deciding to flip the order deliberately —
+several call sites assume config.yml is authoritative.
+
+**Lane widths and the subscription cadence live in `app_settings`, never in `config.yml`.** Don't add `tasks.default_concurrency` or `tasks.schedule_frequency_minutes` to `setup.sh` or `config.sample.yml`: `TasksSettings` has neither field and `extra='ignore'` swallows both, so a config.yml carrying them is silently inert rather than an error.
 
 **Under Docker, env vars mostly can't reach the app at all.** Neither compose file declares
 `env_file:`, so `.env` is consumed *only* by Compose's own `${...}` interpolation; the sole var

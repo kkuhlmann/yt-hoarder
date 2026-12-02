@@ -400,7 +400,8 @@ recovery. The two most common issues:
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) covers the dev setup — run `bash script/bootstrap.sh` (or
 `task setup:dev`) to install the optional host tooling (uv and dependencies, node dependencies, task,
-deno). Architecture, task orchestration, and conventions are documented in [`AGENTS.md`](AGENTS.md).
+deno). Architecture and conventions are documented in [`AGENTS.md`](AGENTS.md), with each area's
+invariants in [`.claude/rules/`](.claude/rules/).
 
 ```bash
 # Backend (Python 3.14, managed with uv)

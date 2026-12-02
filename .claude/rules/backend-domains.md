@@ -4,13 +4,54 @@ paths:
   - "backend/app/routers/**/*"
   - "backend/app/services/**/*"
   - "backend/app/models.py"
+  - "backend/app/main.py"
   - "backend/migrations/**/*"
 ---
 
 # Repositories, routers, services, models and migrations
 
-Deep detail for the data and API layers. The `models.py` constraint list, the router-per-domain map
-and the access-control tiers live in the root `AGENTS.md`.
+Deep detail for the data and API layers. The access-control tiers live in the root `AGENTS.md`.
+
+## Models (`models.py`) — the constraints worth knowing before you write a query
+
+- `Tag` unique per `(user_id, name)`; `MediaTag` unique per `(user_id, media_details_id, tag_id)`
+- `MediaRating` one per `(user_id, media_details_id)`, 1–5 enforced by a CHECK constraint
+- `MediaAccess` carries a source type: DIRECT, PLAYLIST, SUBSCRIPTION
+- `MediaType` has two no-file values (`NO_FILE_MEDIA_TYPES`): `TRANSCRIPT`, for media indexed but never kept, and `STREAM`, for media kept only to watch through YouTube. `LIBRARY_MEDIA_TYPES` is the other two, and is what the Downloads view lists. A row's type changes in place. The why of all three is in `media-types.md`
+- `DEFAULT_PLAYER_CLIENTS` / `DEFAULT_COOKIES_PLAYER_CLIENTS` **only affect a fresh `app_settings` row** — see *The seeded `app_settings` row* below and `ytdlp.md`
+- `MediaDetails.dismissed_media_types` lists the types the owner dropped by downgrading the item, so a subscription can't bring them back. It is deliberately not in `_UPSERT_FIELDS`
+- `Subscription` unique per `(url, string_match, media_type, user_id)` — `media_type`, not `audio_only`, since a transcript-only subscription is `audio_only` without being an audio one. Editing `audio_only` moves `media_type` with it; a TRANSCRIPT or STREAM subscription's mode is fixed
+- `User` also holds the recovery columns: `password_reset_requested_at`, `must_change_password`, `password_changed_at`, `recovery_code_hash`, `recovery_code_expires_at`; and the play-history switch, `keep_play_history` and `play_history_cleared_at`
+- `PlaySession` is one row per play (a rewatch is a new row), unique on the client-made `session_uuid`. Its media FK is `SET NULL` with a title/channel/type/duration snapshot, so history outlives a hard delete; `imported` rows, seeded from `playback_state`, carry a date but no listening time. `PlaybackState` stays the resume position — see *Play history* below
+
+## Routers (`routers/`)
+
+One per domain, named for the prefix they mount. Two things you wouldn't guess: `/media-details`
+also owns **tags and ratings** (they have no router of their own), and its keyword `search` supports `&&` / `||` operators (parsed in `build_search_condition`,
+`repositories/media_details.py` — `&&` binds tighter than `||`, and single `&` / `|` are literal).
+`/health` is inline in `main.py`, as is the SPA catch-all, which **404s any unmatched path under
+`/api/` or `.well-known/`** instead of falling through to `index.html`. Without that guard an unknown
+endpoint answers 200 with a page of HTML, which no client can tell from a real response — the service
+worker deciding whether a reply is cacheable least of all. `resolve_spa_file` returns `None` for those paths;
+everything else still falls back to the shell so client-side routes keep booting. The MCP endpoint
+(`{API_PREFIX}/mcp`, `mcp_server/http.py`) is registered there too, as two exact routes ahead of the
+catch-all. Personal access tokens, for MCP and for the browser extension, are managed under
+`/auth/tokens`; `/extension/me` is how the extension checks its token and `/extension/tasks` is the
+task list its popup polls. `/history` records play sessions and serves the listening stats and the
+History browser; **every route there is scoped to the caller and ignores `admin_view`**, because play
+history is personal.
+
+## Query-building convention
+
+- **Conditions list** for queries with optional/conditional filters: `conditions = []` → append → `stmt.where(and_(*conditions))`
+- **Inline `.where()`** for fixed-condition queries: `select(Model).where(Model.id == id)`
+- Avoid chaining conditional `.where()` calls; use the conditions list pattern instead
+
+## Storage limits
+
+`User.storage_limit_bytes` (nullable, None = unlimited), set via
+`PUT /auth/users/{user_id}/storage-limit`, measured from actual files owned by the user.
+Transcript-only and stream-only items are exempt at every check (router, populate, download job): they keep no file.
 
 ## Repositories (`repositories/`) — two non-obvious bits
 
@@ -86,8 +127,8 @@ of the next block's first cue, and nothing rewrites existing rows. Consequences:
 
 ## Transcript-only and stream-only media in queries
 
-Why `TRANSCRIPT` and `STREAM` are media types, and the supersede rule's purpose, are in the root
-`AGENTS.md`. How the queries carry them:
+Why `TRANSCRIPT` and `STREAM` are media types, and the supersede rule's purpose, are in
+`media-types.md`. How the queries carry them:
 
 - **`_build_media_conditions` takes `media_types` and `has_transcript`.**
   - The list, `/groups` and `/stats` routers default `media_types` to `LIBRARY_MEDIA_TYPES` through
