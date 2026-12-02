@@ -17,7 +17,7 @@ most of what you can't get from the code is there, not here.
 | `app/orchestrator/`, `app/tasks/`, `repositories/task_records/`, the ytdl, task and subscription routers | `orchestrator.md` | Lanes and the priority ladder, the subscription pipeline and Check now, the download chain, the cancel and resubmit rules, deferral, lane resizing, cron retargeting, fan-out throttling, the RESOLVING placeholder, lifecycle hooks, sprite generation, the no-file and in-place chains, clips cut from YouTube |
 | `app/tasks/`, `models.py`, `services/transcript.py`, `services/in_place.py`, the media-details and ytdl code | `media-types.md` | The transcription pipeline, transcript-only and stream-only media, and changing an item's type in place: why each is the way it is |
 | `app/repositories/`, `app/routers/`, `app/services/`, `models.py`, `main.py`, `migrations/` | `backend-domains.md` | Model constraints, the router map and SPA catch-all, the query-building convention, storage limits, the access-repo factory, `/semantic/search` scoping, embeddings, password recovery, migrations, the seeded `app_settings` row, no-file media in queries, play history |
-| `frontend/` | `frontend.md` | Next 16 / Turbopack / Tailwind v4 toolchain, the React Compiler lint rules, component and hook constraints, `useAudioAnalyser`, the media page and transcript panel, the YouTube embed, offline mode, Vitest |
+| `frontend/` | `frontend.md`, then the `frontend-*.md` file for the area | Rules for every frontend file and an index of the rest: toolchain, testing, library surfaces, the media page and transcripts, playback, offline mode, auth, stats |
 | Dockerfiles, compose files, workflows, `Taskfile.yml`, `setup.sh`, `config.py` | `deployment.md` | The compose-file chain, Taskfile container traps, multi-arch images and GHCR, config precedence and plumbing |
 | `backend/tests/` | `testing.md` | Running the suite, the conftest fixture chain, and why each piece of it is load-bearing |
 | `app/ytdlp/` | `ytdlp.md` | Player clients, Deno, the three throttling knobs, POT provider keys, cookie handling, impersonation |
@@ -120,7 +120,7 @@ load-bearing mechanism.
   documentation for API consumers, not narration for code readers.
 - Backend: Ruff formatter, single quotes, 100 char lines; repository queries follow the convention in
   `backend-domains.md`. Frontend: ESLint flat config, TypeScript strict, and lint must stay at
-  **0 errors** (the React Compiler rules held at `warn` are explained in `frontend.md`).
+  **0 errors** (the React Compiler rules held at `warn` are explained in `frontend-toolchain.md`).
 
 ## README Maintenance
 

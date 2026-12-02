@@ -20,7 +20,7 @@ paths:
 
 The *why* behind the four `MediaType`s and the transcription pipeline. The orchestrator-side
 mechanics of each chain are in `orchestrator.md`, the query-side ones in `backend-domains.md`, the
-frontend's in `frontend.md`.
+frontend's in `frontend-library.md` and `frontend-transcripts.md`.
 
 ## Transcription Pipeline
 
@@ -75,7 +75,7 @@ that has transcript blocks. Not by deleting access rows — the next subscriptio
 them, and an owner can't lose `owner_id` — which is also why the subscription filter drops such jobs
 *without* the cross-user grant it makes for everything else. Details in
 `.claude/rules/backend-domains.md`; the frontend's single media page (no modal) is in
-`.claude/rules/frontend.md`.
+`.claude/rules/frontend-transcripts.md`.
 
 **The owner's download of the URL turns the item itself into audio or video**, keeping its transcript
 (see *Changing an item's type in place*). **Anyone else's download adopts the transcript rather than

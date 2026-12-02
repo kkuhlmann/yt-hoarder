@@ -134,7 +134,7 @@ Root `AGENTS.md` has the overview. The server side (token scopes, the REST beare
     and AMO lists no exemption for a server the user hosts.
   - The gecko `id` is permanent once a version is on AMO.
 - **TypeScript is capped at 6.x**, for the same typescript-eslint reason as the frontend
-  (`frontend.md`). Dependabot ignores its majors.
+  (`frontend-toolchain.md`). Dependabot ignores its majors.
 - **Bundles aren't minified, and every release carries a source zip** (`npm run package:source`).
   AMO requires source for any bundled or transpiled add-on; `extension/README.md` holds the
   reviewer's build steps.
