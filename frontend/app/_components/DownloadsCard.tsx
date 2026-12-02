@@ -827,9 +827,9 @@ export function DownloadsCard({
   )
 
   const openEmbedPage = useCallback(
-    (mediaId: number, seconds: number | null) => {
+    (mediaId: number, seconds: number | null, clip = false) => {
       onAudioPageChange(false)
-      setEmbedTarget({ mediaId, seconds })
+      setEmbedTarget({ mediaId, seconds, clip })
       setVideoSource("embed")
     },
     [onAudioPageChange]
@@ -882,11 +882,11 @@ export function DownloadsCard({
   /**
    * A transcript-only or stream-only row from a library view: its embed page, resuming as
    * a library click does. Only a transcript-only item opens with its transcript showing;
-   * a stream-only one has none.
+   * a stream-only one has none. `clip` opens it ready to clip, leaving the panel as it was.
    */
-  const openNoFilePage = (row: Download) => {
-    if (row.media_type === "TRANSCRIPT") showTranscriptPanel()
-    openEmbedPage(row.media_details_id, resumeActive ? null : 0)
+  const openNoFilePage = (row: Download, clip = false) => {
+    if (row.media_type === "TRANSCRIPT" && !clip) showTranscriptPanel()
+    openEmbedPage(row.media_details_id, resumeActive ? null : 0, clip)
   }
 
   // A row names no moment, so with Resume on it picks up where it was left; off, it
@@ -921,7 +921,7 @@ export function DownloadsCard({
   const handleMediaClip = (row: Download) => {
     // Their clip editor is on the embed page, under the player it seeks.
     if (isNoFileType(row.media_type)) {
-      openNoFilePage(row)
+      openNoFilePage(row, true)
       return
     }
     if (!row.file_path) {

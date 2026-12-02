@@ -1,10 +1,10 @@
 /**
- * Keeping more of an item the library already has: either kind can be downloaded (the upgrade
- * menu), and a stream-only item indexed (its Generate transcript control). Each is an
- * ordinary `POST /ytdl/` of the same URL under the new type; the lesser row hides behind the
- * new one once it completes.
+ * Keeping more of an item the library already has: downloading a stream-only or
+ * transcript-only item as video or audio (the upgrade menu). It is an ordinary `POST /ytdl/`
+ * of the same URL under the new type. The owner's item turns into it in place once the
+ * download lands; anyone else gets a row of their own, which the item then hides behind.
  */
-export type UpgradeTarget = "VIDEO" | "AUDIO" | "TRANSCRIPT"
+export type UpgradeTarget = "VIDEO" | "AUDIO"
 
 const TARGETS: Record<string, UpgradeTarget[]> = {
   STREAM: ["VIDEO", "AUDIO"],
@@ -14,7 +14,6 @@ const TARGETS: Record<string, UpgradeTarget[]> = {
 export const UPGRADE_LABELS: Record<UpgradeTarget, string> = {
   VIDEO: "Download video",
   AUDIO: "Download audio",
-  TRANSCRIPT: "Index transcript",
 }
 
 export function upgradeTargets(mediaType: string | null | undefined): UpgradeTarget[] {
@@ -39,8 +38,15 @@ export function upgradeRequestBody(url: string, target: UpgradeTarget, quality =
   }
 }
 
-export function upgradeStartedMessage(target: UpgradeTarget, from: string): string {
+/**
+ * The toast for a started upgrade. `inPlace`: the server is changing the caller's own item
+ * (`in_place_media_details_id` in its reply) rather than making them a row of their own.
+ */
+export function upgradeStartedMessage(target: UpgradeTarget, from: string, inPlace: boolean): string {
+  const what = `Downloading the ${target.toLowerCase()}`
+  if (inPlace) {
+    return `${what}. The item becomes ${target === "VIDEO" ? "a video" : "audio"} when it finishes.`
+  }
   const kind = from === "TRANSCRIPT" ? "transcript-only" : "stream-only"
-  const what = target === "TRANSCRIPT" ? "Indexing the transcript" : `Downloading the ${target.toLowerCase()}`
   return `${what}. It replaces the ${kind} entry when it finishes.`
 }

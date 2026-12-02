@@ -59,7 +59,7 @@ describe("MediaBulkActions in the Transcripts view", () => {
 
     await waitFor(() => expect(del).toHaveBeenCalledTimes(2))
     expect(del).toHaveBeenCalledWith(expect.stringMatching(/\/media-details\/bulk-delete$/), {
-      data: { media_details_ids: [1, 2], keep_transcripts: true },
+      data: { media_details_ids: [1, 2], keep: "TRANSCRIPT" },
     })
     expect(del).toHaveBeenCalledWith(expect.stringMatching(/\/media-details\/3\/transcripts$/))
   })
@@ -113,5 +113,33 @@ describe("MediaBulkActions in the All view", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Delete (2)" }))
     expect(screen.queryByLabelText(/Keep transcripts/)).toBeNull()
+    expect(screen.getByLabelText(/Keep for streaming/)).toBeDefined()
+  })
+
+  it("sends what to keep, or nothing for a plain delete", async () => {
+    del.mockResolvedValue({ data: { downgraded: 1 } })
+    renderBulk([LIBRARY], "ALL")
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete (1)" }))
+    fireEvent.click(screen.getByLabelText(/Keep for streaming/))
+    fireEvent.click(screen.getByRole("button", { name: "Delete 1 Item" }))
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(1))
+    expect(del.mock.calls[0][1]).toEqual({ data: { media_details_ids: [1], keep: "STREAM" } })
+
+    cleanup()
+    del.mockClear()
+    renderBulk([LIBRARY], "ALL")
+    fireEvent.click(screen.getByRole("button", { name: "Delete (1)" }))
+    fireEvent.click(screen.getByRole("radio", { name: /^Delete/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Delete 1 Item" }))
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(1))
+    expect(del.mock.calls[0][1]).toEqual({ data: { media_details_ids: [1] } })
+  })
+
+  it("lets someone else's items go without offering to keep part of them", () => {
+    renderBulk([{ ...LIBRARY, owner_id: 2 }], "ALL")
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete (1)" }))
+    expect(screen.queryByRole("radio")).toBeNull()
   })
 })

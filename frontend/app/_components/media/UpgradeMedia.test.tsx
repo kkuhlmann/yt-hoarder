@@ -16,7 +16,7 @@ vi.mock("axios", () => {
 })
 vi.mock("react-hot-toast", () => ({ default: { success: vi.fn(), error: vi.fn() } }))
 
-const { StreamTranscriptButton, UpgradeMediaButton, UpgradeMediaControls } = await import(
+const { UpgradeMediaButton, UpgradeMediaControls, UpgradeStatus } = await import(
   "./UpgradeMedia"
 )
 const { ActionMenu } = await import("@/app/_components/data/ActionMenu")
@@ -87,11 +87,103 @@ describe("UpgradeMediaButton inside the touch ⋯ menu", () => {
   })
 })
 
-describe("StreamTranscriptButton", () => {
-  it("indexes a stream-only item's transcript as a transcript-only item", async () => {
-    render(<StreamTranscriptButton row={{ url: URL, media_type: "STREAM" }} />)
+describe("UpgradeStatus", () => {
+  const actions = () => ({
+    cancelTask: vi.fn().mockResolvedValue(undefined),
+    retryTask: vi.fn().mockResolvedValue(undefined),
+    markUpgradeQueued: vi.fn(),
+  })
+  const task = (status: string) => ({
+    status,
+    progress: 40,
+    media_type: "VIDEO",
+    task_id: "dl-1",
+    record_id: 7,
+  })
+  const row = (status?: string) => ({
+    media_details_id: 3,
+    url: URL,
+    media_type: "STREAM",
+    upgrade_task: status ? task(status) : null,
+  })
 
-    fireEvent.click(screen.getByTitle("Generate transcript"))
-    expect(await posted()).toMatchObject({ url: URL, media_type: "TRANSCRIPT" })
+  it("offers the menu while nothing is changing the item", () => {
+    render(<UpgradeStatus row={row()} canManage actions={actions()} />)
+
+    expect(screen.getByTitle("Download this item")).toBeTruthy()
+  })
+
+  it.each([
+    ["QUEUED", /queued: cancel/],
+    ["IN_PROGRESS", /40%: cancel/],
+  ])("lets the owner cancel a %s download", (status, title) => {
+    const handlers = actions()
+    render(<UpgradeStatus row={row(status)} canManage actions={handlers} />)
+
+    fireEvent.click(screen.getByTitle(title))
+    expect(handlers.cancelTask).toHaveBeenCalledWith("dl-1")
+  })
+
+  it.each(["FAILED", "CANCELLED"])("lets the owner retry a %s download", (status) => {
+    const handlers = actions()
+    render(<UpgradeStatus row={row(status)} canManage actions={handlers} />)
+
+    fireEvent.click(screen.getByTitle(/retry$/))
+    expect(handlers.retryTask).toHaveBeenCalledWith(7)
+  })
+
+  it("shows anyone else the state, with nothing to press", () => {
+    render(<UpgradeStatus row={row("IN_PROGRESS")} canManage={false} actions={actions()} />)
+
+    expect(screen.queryByRole("button")).toBeNull()
+    expect(screen.getByTitle(/Downloading the video… 40%/)).toBeTruthy()
+  })
+
+  it("shows the owner's own item as queued once the server takes the request", async () => {
+    post.mockResolvedValue({ data: { task_id: "dl-9", in_place_media_details_id: 3 } })
+    const handlers = actions()
+    render(<UpgradeStatus row={row()} canManage actions={handlers} />)
+
+    fireEvent.click(screen.getByTitle("Download this item"))
+    fireEvent.click(submit("Download video"))
+
+    await waitFor(() =>
+      expect(handlers.markUpgradeQueued).toHaveBeenCalledWith(3, "VIDEO", "dl-9")
+    )
+  })
+
+  it("leaves the item as it is when someone else's row is made instead", async () => {
+    post.mockResolvedValue({ data: { task_id: "dl-9", in_place_media_details_id: null } })
+    const handlers = actions()
+    render(<UpgradeStatus row={row()} canManage={false} actions={handlers} />)
+
+    fireEvent.click(screen.getByTitle("Download this item"))
+    fireEvent.click(submit("Download video"))
+
+    await posted()
+    expect(handlers.markUpgradeQueued).not.toHaveBeenCalled()
+  })
+})
+
+describe("UpgradeMediaControls while a download runs", () => {
+  it("shows its progress instead of the form", () => {
+    render(
+      <UpgradeMediaControls
+        item={{
+          url: URL,
+          media_type: "STREAM",
+          upgrade_task: {
+            status: "IN_PROGRESS",
+            progress: 55,
+            media_type: "AUDIO",
+            task_id: "dl-1",
+            record_id: 1,
+          },
+        }}
+      />
+    )
+
+    expect(screen.getByText(/Downloading the audio… 55%/)).toBeTruthy()
+    expect(screen.queryByRole("radio")).toBeNull()
   })
 })

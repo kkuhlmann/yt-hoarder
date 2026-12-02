@@ -38,17 +38,50 @@ describe("buildMediaActions", () => {
     expect(keys({ status })).toEqual(keys({}))
   })
 
-  it.each([
-    ["STREAM", ["transcript", "upgrade", "tags", "share", "delete"]],
-    ["TRANSCRIPT", ["upgrade", "tags", "share", "delete"]],
-    ["VIDEO", ["transcript", "tags", "playlist", "share", "offline", "clip", "delete"]],
-  ])("shows a %s row in the All view only what it can do", (mediaType, shown) => {
-    const row = { media_details_id: 1, media_type: mediaType, status: "COMPLETE" } as never
-    const visible = buildMediaActions({ ...args, status: "ALL" })
-      .filter((action) => !action.unavailable?.(row))
+  const visibleFor = (row: object, overrides: Partial<BuildMediaActionsArgs> = {}) =>
+    buildMediaActions({ ...args, status: "ALL", ...overrides })
+      .filter((action) => !action.unavailable?.(row as never))
       .map((action) => action.key)
 
-    expect(visible).toEqual(shown)
+  it.each([
+    ["STREAM", ["transcript", "upgrade", "tags", "share", "clip", "delete"]],
+    ["TRANSCRIPT", ["transcript", "upgrade", "tags", "share", "clip", "delete"]],
+    ["VIDEO", ["transcript", "tags", "playlist", "share", "offline", "clip", "delete"]],
+  ])("shows the owner's %s row in the All view only what it can do", (mediaType, shown) => {
+    const row = {
+      media_details_id: 1,
+      media_type: mediaType,
+      status: "COMPLETE",
+      owner_id: 1,
+      youtube_id: "abc",
+    }
+
+    expect(visibleFor(row)).toEqual(shown)
+  })
+
+  it("clips an item with no file only from YouTube, which the server cuts it from", () => {
+    const row = { media_details_id: 1, media_type: "STREAM", status: "COMPLETE", owner_id: 1 }
+
+    expect(visibleFor({ ...row, youtube_id: null })).not.toContain("clip")
+    expect(visibleFor({ ...row, youtube_id: "abc" })).toContain("clip")
+  })
+
+  it.each(["STREAM", "VIDEO"])(
+    "grays out generating a %s row's transcript for anyone but its owner",
+    (mediaType) => {
+      const row = { media_details_id: 1, media_type: mediaType, status: "COMPLETE", owner_id: 2 }
+
+      expect(visibleFor(row)).not.toContain("transcript")
+      expect(visibleFor(row, { user: { id: 3, is_admin: true } })).toContain("transcript")
+      // A job already running shows anyone its progress.
+      expect(visibleFor({ ...row, transcript_task_status: "QUEUED" })).toContain("transcript")
+    }
+  )
+
+  it("shows anyone a transcript-only item's transcript", () => {
+    const row = { media_details_id: 1, media_type: "TRANSCRIPT", status: "COMPLETE", owner_id: 2 }
+
+    expect(visibleFor(row)).toContain("transcript")
   })
 
   it("offers the Transcripts view only what applies to a file-less row", () => {

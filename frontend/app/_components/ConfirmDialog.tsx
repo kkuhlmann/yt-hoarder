@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import type { DeleteKeep, DeleteKeepOption } from "@/app/lib/deleteChoices"
 import { LoadingSpinner } from "./LoadingSpinner"
 
 type ConfirmDialogProps = {
@@ -133,31 +134,39 @@ export function ConfirmDetailGrid({ rows }: { rows: DetailRow[] }) {
   )
 }
 
-type KeepTranscriptsCheckboxProps = {
-  /** Unique DOM id — two confirm dialogs can be mounted at once. */
-  id: string
-  checked: boolean
-  onChange: (checked: boolean) => void
+type DeleteKeepChoiceProps = {
+  /** Unique radio group name: two confirm dialogs can be mounted at once. */
+  name: string
+  options: DeleteKeepOption[]
+  value: DeleteKeep
+  onChange: (value: DeleteKeep) => void
 }
 
-export function KeepTranscriptsCheckbox({
-  id,
-  checked,
-  onChange,
-}: KeepTranscriptsCheckboxProps) {
+/** What a delete leaves of the item: a lesser type of it, kept in place, or nothing. */
+export function DeleteKeepChoice({ name, options, value, onChange }: DeleteKeepChoiceProps) {
   return (
-    <div className="flex items-center gap-2 py-2">
-      <input
-        type="checkbox"
-        id={id}
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 rounded border-border accent-matrix"
-      />
-      <label htmlFor={id} className="text-sm text-text-secondary cursor-pointer">
-        Keep transcripts (remain searchable after deletion)
-      </label>
-    </div>
+    <fieldset className="flex flex-col gap-2 py-2">
+      <legend className="sr-only">What to keep</legend>
+      {options.map((option) => {
+        const id = `${name}-${option.value ?? "none"}`
+        return (
+          <div key={id} className="flex items-start gap-2">
+            <input
+              type="radio"
+              id={id}
+              name={name}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+              className="mt-0.5 h-4 w-4 accent-matrix"
+            />
+            <label htmlFor={id} className="cursor-pointer text-sm">
+              <span className="text-text-primary">{option.label}</span>
+              <span className="block text-xs text-text-muted">{option.hint}</span>
+            </label>
+          </div>
+        )
+      })}
+    </fieldset>
   )
 }
 

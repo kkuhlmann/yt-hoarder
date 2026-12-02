@@ -5,16 +5,14 @@ import axios from "axios"
 import toast from "react-hot-toast"
 import { TrashIcon as TrashOutlineIcon } from "@heroicons/react/24/outline"
 
-import {
-  ConfirmDialog,
-  KeepTranscriptsCheckbox,
-} from "@/app/_components/ConfirmDialog"
+import { ConfirmDialog, DeleteKeepChoice } from "@/app/_components/ConfirmDialog"
 import { TagsDialog } from "@/app/_components/TagsDialog"
 import { AddToPlaylistDialog } from "@/app/_components/AddToPlaylistDialog"
 import { ShareDialog } from "@/app/_components/ShareDialog"
 import { MediaBulkActionsBar } from "@/app/_components/MediaBulkActionsBar"
 import { useBulkSelection } from "@/app/_hooks/useBulkSelection"
 import { apiUrl } from "@/app/lib/api"
+import { type DeleteKeep, bulkDeleteKeepOptions } from "@/app/lib/deleteChoices"
 import { mediaApi } from "@/app/lib/mediaApi"
 import { TRANSCRIPTS_SCOPE, isNoFileType, transcriptOrigin } from "@/app/lib/mediaScope"
 import { useAuth } from "@/app/context/AuthContext"
@@ -25,7 +23,16 @@ export type BulkActionType = "delete" | "tag" | "share" | "playlist" | null
 const mediaId = (row: Download) => row.media_details_id
 
 type BulkDeleteCounts = Partial<
-  Record<"deleted" | "transferred" | "access_removed" | "forbidden" | "not_found", number>
+  Record<
+    | "deleted"
+    | "downgraded"
+    | "kept"
+    | "transferred"
+    | "access_removed"
+    | "forbidden"
+    | "not_found",
+    number
+  >
 >
 
 /**
@@ -80,7 +87,7 @@ export function MediaBulkActions<T extends Download>({
   const { user } = useAuth()
   const [loadingAction, setLoadingAction] = useState<BulkActionType>(null)
   const [showDelete, setShowDelete] = useState(false)
-  const [keepTranscripts, setKeepTranscripts] = useState(true)
+  const [keep, setKeep] = useState<DeleteKeep>(null)
   const [showTag, setShowTag] = useState(false)
   const [showShare, setShowShare] = useState(false)
   const [showPlaylist, setShowPlaylist] = useState(false)
@@ -92,10 +99,9 @@ export function MediaBulkActions<T extends Download>({
   const deletedItems = selectedItems.filter((item) => transcriptOrigin(item) === "deleted")
   const liveItems = selectedItems.filter((item) => transcriptOrigin(item) !== "deleted")
   const liveIds = liveItems.map(mediaId)
-  // The transcript is all a transcript-only item is, and a stream-only one has none, so
-  // only downloaded media has one to keep.
-  const keepable = selectedItems.some(
-    (item) => transcriptOrigin(item) === "library" && !isNoFileType(item.media_type),
+  // Only the owner's (or an admin's) items change; the server lets anyone else's go.
+  const keepOptions = bulkDeleteKeepOptions(
+    liveItems.filter((item) => item.owner_id === user?.id || user?.is_admin),
   )
   // Playlists play files.
   const playlistable =
@@ -108,7 +114,10 @@ export function MediaBulkActions<T extends Download>({
         liveIds.length > 0
           ? axios
               .delete<BulkDeleteCounts>(apiUrl(mediaApi.bulkDelete), {
-                data: { media_details_ids: liveIds, keep_transcripts: keepTranscripts },
+                data: {
+                  media_details_ids: liveIds,
+                  ...(keep && keepOptions.length > 0 ? { keep } : {}),
+                },
               })
               .then((res) => res.data)
           : Promise.resolve<BulkDeleteCounts>({}),
@@ -120,6 +129,8 @@ export function MediaBulkActions<T extends Download>({
       ])
       const {
         deleted = 0,
+        downgraded = 0,
+        kept = 0,
         transferred = 0,
         access_removed: accessRemoved = 0,
         forbidden = 0,
@@ -128,17 +139,17 @@ export function MediaBulkActions<T extends Download>({
       const transcriptsRemoved = transcripts.filter((r) => r.status === "fulfilled").length
       const removed = deleted + transferred + accessRemoved + transcriptsRemoved
       const skipped = forbidden + notFound + transcripts.length - transcriptsRemoved
-      if (skipped === 0) {
-        toast.success(
-          keepTranscripts && keepable
-            ? `Deleted ${removed} items (transcripts kept)`
-            : `Deleted ${removed} items`,
-        )
-      } else {
-        toast.success(
-          `Deleted ${removed} of ${selectedItems.length} items (${skipped} skipped)`,
-        )
-      }
+      const parts = [
+        removed > 0 && `deleted ${removed}`,
+        downgraded > 0 &&
+          (keep === "STREAM"
+            ? `kept ${downgraded} for streaming`
+            : `kept ${downgraded} as transcripts or for streaming`),
+        kept > 0 && `left ${kept} unchanged`,
+        skipped > 0 && `skipped ${skipped}`,
+      ].filter(Boolean)
+      const summary = parts.join(", ") || "nothing changed"
+      toast.success(`${summary.charAt(0).toUpperCase()}${summary.slice(1)}`)
       onClearSelection()
       setShowDelete(false)
       onRefresh()
@@ -174,9 +185,9 @@ export function MediaBulkActions<T extends Download>({
         editableItems={liveItems}
         currentUserId={user?.id ?? null}
         onDelete={() => {
-          // A previous delete's unchecked box must not silently carry over into
-          // the next one — the destructive choice is re-made every time.
-          setKeepTranscripts(true)
+          // A previous delete's choice must not silently carry over into the next one:
+          // the destructive choice is re-made every time, from the least destructive.
+          setKeep(keepOptions[0]?.value ?? null)
           setShowDelete(true)
         }}
         onTag={() => setShowTag(true)}
@@ -208,11 +219,12 @@ export function MediaBulkActions<T extends Download>({
         isLoading={loadingAction === "delete"}
         onConfirm={handleDelete}
       >
-        {keepable && (
-          <KeepTranscriptsCheckbox
-            id="bulk-keep-transcripts"
-            checked={keepTranscripts}
-            onChange={setKeepTranscripts}
+        {keepOptions.length > 0 && (
+          <DeleteKeepChoice
+            name="bulk-delete-keep"
+            options={keepOptions}
+            value={keep}
+            onChange={setKeep}
           />
         )}
       </ConfirmDialog>

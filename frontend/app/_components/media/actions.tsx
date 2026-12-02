@@ -18,7 +18,8 @@ import {
 import { ArrowDownTrayIcon } from "@heroicons/react/24/outline"
 
 import { OfflineDownloadButton } from "./OfflineDownloadButton"
-import { StreamTranscriptButton, UpgradeMediaButton } from "./UpgradeMedia"
+import { ProgressRing } from "./ProgressRing"
+import { UpgradeStatus } from "./UpgradeMedia"
 import type { ActionDescriptor } from "@/app/_components/data/ActionList"
 import type { MediaActions } from "@/app/_hooks/useMediaActions"
 import type { MediaDialogs } from "./MediaActionDialogs"
@@ -31,6 +32,9 @@ type CurrentUser = { id?: number; is_admin?: boolean } | null | undefined
 /**
  * Transcript state as a single control: shows progress, and doubles as the
  * cancel/delete button for whoever owns the media.
+ *
+ * A transcript-only item is its transcript, so it reads as complete; its delete keeps the
+ * item for streaming. A stream-only item's Generate indexes it in place.
  *
  * Icons carry no size class — the containing action strip sets it, so the
  * in-progress ring (an inline <svg>) is sized to match the surrounding icons
@@ -48,7 +52,8 @@ export function TranscriptStatus({
   onGenerate: (mediaId: number) => void
   compact?: boolean
 }) {
-  const status = row.transcript_task_status
+  const status =
+    row.transcript_task_status ?? (row.media_type === "TRANSCRIPT" ? "COMPLETE" : undefined)
   const progress = row.transcript_task_progress
   const isOwnerOrAdmin = row.owner_id === user?.id || user?.is_admin
 
@@ -84,37 +89,7 @@ export function TranscriptStatus({
 
   if (status === "IN_PROGRESS") {
     const pct = Math.min(100, Math.max(0, Math.floor((progress ?? 0) as number)))
-    const ringRadius = 9
-    const ringCircumference = 2 * Math.PI * ringRadius
-    // Inline <svg> with no size class → the action strip sizes it to match the
-    // sibling icons (16px table / 14px grid). The arc fills with progress.
-    const ring = (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        aria-hidden="true"
-        className="text-status-info"
-      >
-        <circle
-          cx="12"
-          cy="12"
-          r={ringRadius}
-          strokeWidth="3"
-          className="stroke-current opacity-20"
-        />
-        <circle
-          cx="12"
-          cy="12"
-          r={ringRadius}
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeDasharray={ringCircumference}
-          strokeDashoffset={ringCircumference * (1 - pct / 100)}
-          transform="rotate(-90 12 12)"
-          className="stroke-current transition-[stroke-dashoffset] duration-300"
-        />
-      </svg>
-    )
+    const ring = <ProgressRing percent={pct} />
     if (isOwnerOrAdmin) {
       return (
         <button
@@ -147,7 +122,11 @@ export function TranscriptStatus({
         <button
           onClick={cancel}
           className="group/trans p-1 rounded hover:bg-status-warning/20 transition-colors inline-flex"
-          title="Delete transcript"
+          title={
+            row.media_type === "TRANSCRIPT"
+              ? "Delete transcript (keeps it for streaming)"
+              : "Delete transcript"
+          }
         >
           <CheckIcon className="text-matrix group-hover/trans:hidden" />
           <XMarkIcon className="text-status-warning hidden group-hover/trans:inline" />
@@ -170,17 +149,26 @@ export function TranscriptStatus({
   }
 
   if (status === "FAILED" || status === "CANCELLED") {
+    const icon =
+      status === "FAILED" ? (
+        <XMarkIcon className="text-status-error" />
+      ) : (
+        <NoSymbolIcon className="text-text-muted" />
+      )
+    if (!isOwnerOrAdmin) {
+      return (
+        <span className="p-1 inline-flex" title={status === "FAILED" ? "Failed" : "Cancelled"}>
+          {icon}
+        </span>
+      )
+    }
     return (
       <button
         onClick={regenerate}
         className="p-1 rounded hover:bg-bg-surface transition-colors"
         title="Retry transcript"
       >
-        {status === "FAILED" ? (
-          <XMarkIcon className="text-status-error" />
-        ) : (
-          <NoSymbolIcon className="text-text-muted" />
-        )}
+        {icon}
       </button>
     )
   }
@@ -304,17 +292,17 @@ const OFFLINE_ACTION: ActionDescriptor<Download> = {
   render: (row) => <OfflineDownloadButton row={row} />,
 }
 
-const UPGRADE_ACTION: ActionDescriptor<Download> = {
+const upgradeAction = (user: CurrentUser, actions: MediaActions): ActionDescriptor<Download> => ({
   key: "upgrade",
   title: "Download",
   headerIcon: ArrowUpCircleIcon,
   unavailable: (row) => upgradeTargets(row.media_type).length === 0,
   unavailableTitle: "Already downloaded",
-  render: (row) => <UpgradeMediaButton row={row} />,
-}
+  render: (row) => <UpgradeStatus row={row} canManage={canManage(row, user)} actions={actions} />,
+})
 
 // What a transcript-only or stream-only row in the All view can't do: it has no file to
-// queue, save or cut here, and a transcript-only item's transcript is the item itself.
+// queue or save. Clipping it needs YouTube, which the server cuts the section from.
 const noFile = (row: Download) => isNoFileType(row.media_type)
 
 /**
@@ -404,22 +392,21 @@ export function buildMediaActions({
       key: "transcript",
       title: "Transcript Status",
       headerIcon: BookOpenIcon,
-      unavailable: (row) => row.media_type === "TRANSCRIPT",
-      unavailableTitle: "This item is a transcript",
-      render: (row) =>
-        row.media_type === "STREAM" ? (
-          <StreamTranscriptButton row={row} />
-        ) : (
-          <TranscriptStatus
-            row={row}
-            user={user}
-            compact={compact}
-            onCancel={(id) => actions.deleteTranscripts(id)}
-            onGenerate={(id) => actions.generateTranscript(id)}
-          />
-        ),
+      // Generate is the owner's (or an admin's): the server refuses anyone else.
+      unavailable: (row) =>
+        !row.transcript_task_status && row.media_type !== "TRANSCRIPT" && !canManage(row, user),
+      unavailableTitle: "Only the owner can generate a transcript",
+      render: (row) => (
+        <TranscriptStatus
+          row={row}
+          user={user}
+          compact={compact}
+          onCancel={(id) => actions.deleteTranscripts(id)}
+          onGenerate={(id) => actions.generateTranscript(id)}
+        />
+      ),
     },
-    UPGRADE_ACTION,
+    upgradeAction(user, actions),
     tagsAction(dialogs),
     {
       key: "playlist",
@@ -439,8 +426,8 @@ export function buildMediaActions({
       key: "clip",
       title: "Create clip",
       icon: ScissorsIcon,
-      unavailable: noFile,
-      unavailableTitle: "No file here: clip it from its page",
+      unavailable: (row) => noFile(row) && !row.youtube_id,
+      unavailableTitle: "Only YouTube videos can be clipped without a file",
       onClick: (row) => onClip?.(row),
       buttonClassName: "hover:bg-matrix/20",
       iconClassName: "text-text-muted hover:text-matrix",

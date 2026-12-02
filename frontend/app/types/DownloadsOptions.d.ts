@@ -44,6 +44,19 @@ export type Download = {
   owner_id?: number
   rating?: number | null
   tags?: TagInfo[]
+  /** The YouTube video id, null for another site: what an item with no file is cut from. */
+  youtube_id?: string | null
+  /** The download turning an item with no file into audio or video, while it runs. */
+  upgrade_task?: UpgradeTask | null
+}
+
+export type UpgradeTask = {
+  status: string
+  progress: number | null
+  media_type: string
+  task_id: string
+  /** The task record's id, which stays the same across retries; null until the poll has it. */
+  record_id: number | null
 }
 
 export type { SortDirection } from "@/app/_hooks/useTriStateSort"

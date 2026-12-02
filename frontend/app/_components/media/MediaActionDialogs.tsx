@@ -6,14 +6,16 @@ import { TrashIcon as TrashOutlineIcon } from "@heroicons/react/24/outline"
 import {
   ConfirmDialog,
   ConfirmDetailGrid,
-  KeepTranscriptsCheckbox,
+  DeleteKeepChoice,
   getBasename,
 } from "@/app/_components/ConfirmDialog"
 import { AddToPlaylistDialog } from "@/app/_components/AddToPlaylistDialog"
 import { ShareDialog } from "@/app/_components/ShareDialog"
 import { TagsDialog } from "@/app/_components/TagsDialog"
 import type { MediaActions } from "@/app/_hooks/useMediaActions"
+import { useAuth } from "@/app/context/AuthContext"
 import type { Download, TagInfo } from "@/app/types/DownloadsOptions"
+import { type DeleteKeep, deleteKeepOptions } from "@/app/lib/deleteChoices"
 import { NO_FILE_TYPE_LABELS, isNoFileType } from "@/app/lib/mediaScope"
 
 export type MediaDialogKind =
@@ -26,8 +28,9 @@ export type MediaDialogKind =
 export type MediaDialogsState = {
   kind: MediaDialogKind | null
   focusItem: Download | null
-  keepTranscripts: boolean
-  setKeepTranscripts: (keep: boolean) => void
+  /** The delete dialog's choice of what to keep of the item. */
+  keep: DeleteKeep
+  setKeep: (keep: DeleteKeep) => void
   close: () => void
 }
 
@@ -45,13 +48,13 @@ export type MediaDialogs = MediaDialogsState & {
 export function useMediaDialogs(): MediaDialogs {
   const [kind, setKind] = useState<MediaDialogKind | null>(null)
   const [focusItem, setFocusItem] = useState<Download | null>(null)
-  const [keepTranscripts, setKeepTranscripts] = useState(true)
+  const [keep, setKeep] = useState<DeleteKeep>(null)
 
   const open = useCallback((nextKind: MediaDialogKind, row: Download) => {
     setFocusItem(row)
-    // The delete dialog's checkbox defaults to "keep" on every open, rather
-    // than remembering the last choice.
-    if (nextKind === "delete") setKeepTranscripts(true)
+    // The delete dialog starts on its least destructive choice every time, rather than
+    // remembering the last one.
+    if (nextKind === "delete") setKeep(deleteKeepOptions(row)[0]?.value ?? null)
     setKind(nextKind)
   }, [])
 
@@ -63,8 +66,8 @@ export function useMediaDialogs(): MediaDialogs {
   return {
     kind,
     focusItem,
-    keepTranscripts,
-    setKeepTranscripts,
+    keep,
+    setKeep,
     open,
     close,
   }
@@ -81,9 +84,15 @@ export function MediaActionDialogs({
   actions,
   allTags = [],
 }: MediaActionDialogsProps) {
-  const { kind, focusItem, keepTranscripts, setKeepTranscripts, close } = dialogs
+  const { user } = useAuth()
+  const { kind, focusItem, keep, setKeep, close } = dialogs
   if (!focusItem) return null
   const noFile = isNoFileType(focusItem.media_type)
+  // Keeping part of an item changes it for everyone who has it, so only its owner (or an
+  // admin) chooses; anyone else's delete only lets go of their own access.
+  const keepOptions =
+    focusItem.owner_id === user?.id || user?.is_admin ? deleteKeepOptions(focusItem) : []
+  const deleting = keepOptions.length === 0 || keep === null
 
   return (
     <>
@@ -95,11 +104,15 @@ export function MediaActionDialogs({
           }}
           icon={<TrashOutlineIcon className="h-5 w-5 text-status-error" />}
           title="Confirm Delete"
-          description="Are you sure you want to delete this item? This action cannot be undone."
+          description={
+            keepOptions.length > 0
+              ? "Delete this item, or keep less of it? This action cannot be undone."
+              : "Are you sure you want to delete this item? This action cannot be undone."
+          }
           descriptionClassName="text-status-error/80"
-          confirmLabel="Delete"
+          confirmLabel={deleting ? "Delete" : "Confirm"}
           onConfirm={() => {
-            actions.deleteMedia(focusItem.media_details_id, keepTranscripts)
+            actions.deleteMedia(focusItem.media_details_id, keepOptions.length > 0 ? keep : null)
             close()
           }}
           onCancel={close}
@@ -126,13 +139,12 @@ export function MediaActionDialogs({
               ]}
             />
           </div>
-          {/* The transcript is all a transcript-only item is, and the server drops it too;
-              a stream-only item has none. */}
-          {!noFile && (
-            <KeepTranscriptsCheckbox
-              id="keep-transcripts"
-              checked={keepTranscripts}
-              onChange={setKeepTranscripts}
+          {keepOptions.length > 0 && (
+            <DeleteKeepChoice
+              name="delete-keep"
+              options={keepOptions}
+              value={keep}
+              onChange={setKeep}
             />
           )}
         </ConfirmDialog>

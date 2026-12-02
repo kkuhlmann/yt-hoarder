@@ -82,10 +82,12 @@ describe("transcriptButtonState", () => {
     expect(transcriptButtonState(doc({ playable: false }), owner, false)).toBe("none")
   })
 
-  it("offers anyone the transcript of a stream-only item, indexed from YouTube", () => {
-    expect(transcriptButtonState(doc({ media_type: "STREAM" }), { id: 9 }, false)).toBe(
-      "generate"
-    )
+  it("offers the owner of a stream-only item to index it in place", () => {
+    expect(transcriptButtonState(doc({ media_type: "STREAM" }), owner, false)).toBe("generate")
+  })
+
+  it("offers no one else a stream-only item's transcript", () => {
+    expect(transcriptButtonState(doc({ media_type: "STREAM" }), { id: 9 }, false)).toBe("none")
   })
 
   it.each(["QUEUED", "IN_PROGRESS", "RETRY"])("is working while the job is %s", (status) => {

@@ -34,8 +34,15 @@ export function EmbedMediaPage({
   target: TranscriptTarget
   onReturn: () => void
 }) {
-  // Keyed so each opening starts from its own moment, not the last one's.
-  return <EmbedPageBody key={`${target.mediaId}:${target.seconds}`} target={target} onReturn={onReturn} />
+  // Keyed so each opening starts from its own moment, not the last one's, and a scissors
+  // click on the item already open still enters clip mode.
+  return (
+    <EmbedPageBody
+      key={`${target.mediaId}:${target.seconds}:${target.clip ? "clip" : ""}`}
+      target={target}
+      onReturn={onReturn}
+    />
+  )
 }
 
 function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onReturn: () => void }) {
@@ -46,6 +53,8 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
   const [reportedTime, setReportedTime] = useState<number | null>(target.seconds)
   const [startedOver, setStartedOver] = useState(false)
   const [clipping, setClipping] = useState(false)
+  // Opened from a row's scissors: enter clip mode once the item has loaded.
+  const [clipRequested, setClipRequested] = useState(target.clip === true)
   const [outputType, setOutputType] = useState<ClipOutputType>("VIDEO")
   const seekRef = useRef<((seconds: number) => void) | null>(null)
 
@@ -101,6 +110,13 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
 
   const canClip = doc?.youtube_id != null && !offlineMode
   const streamOnly = doc?.media.media_type === "STREAM"
+
+  // State adjusted during render rather than in an effect, which would paint the page once
+  // without the clip panel first (and set-state-in-effect is a lint error here).
+  if (clipRequested && doc) {
+    setClipRequested(false)
+    if (canClip) enterClipping()
+  }
 
   const rate = async (rating: number | null) => {
     if (!doc) return

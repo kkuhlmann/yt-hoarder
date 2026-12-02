@@ -6,13 +6,13 @@ import toast from "react-hot-toast"
 import { apiUrl, errorMessage } from "@/app/lib/api"
 import { mediaApi } from "@/app/lib/mediaApi"
 import { useFetchEffect } from "@/app/_hooks/useFetchEffect"
-import { useMediaUpgrade } from "@/app/_hooks/useMediaUpgrade"
 import { useStoredValue, writeStored } from "@/app/_hooks/useStoredValue"
 import { requestTranscript } from "@/app/_hooks/useMediaActions"
 import { useAuth } from "@/app/context/AuthContext"
 import { useOffline } from "@/app/context/OfflineContext"
 import {
   isTranscribing,
+  isUpgrading,
   transcriptButtonState,
   type TranscriptButtonState,
   type TranscriptDocument,
@@ -80,7 +80,10 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
         })
     },
     [mediaId],
-    { enabled: mediaId !== null && !offlineMode, pollMs: isTranscribing(doc) ? POLL_MS : null }
+    {
+      enabled: mediaId !== null && !offlineMode,
+      pollMs: isTranscribing(doc) || isUpgrading(doc) ? POLL_MS : null,
+    }
   )
 
   const patchMedia = useCallback(
@@ -93,24 +96,21 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
     [mediaId]
   )
 
-  const { upgrade } = useMediaUpgrade()
-
   const generate = useCallback(() => {
     if (mediaId === null) return
-    // Nothing to transcribe here, so it becomes a transcript-only item of its own; this
-    // item has no job to watch.
-    if (doc?.media.media_type === "STREAM") {
-      void upgrade(doc.media.url, "STREAM", "TRANSCRIPT")
-      return
-    }
     requestTranscript(mediaId)
-      .then(() => {
+      .then(({ data }) => {
+        if (data?.message) {
+          // Another row of the URL already is the transcript; this item has no job to watch.
+          toast.success(data.message)
+          return
+        }
         toast.success("Transcript job started")
         watchedJob.current = mediaId
         patchMedia({ transcript_task_status: "QUEUED", transcript_task_progress: 0 })
       })
       .catch((error) => toast.error(errorMessage(error, "Failed to start the transcript job")))
-  }, [mediaId, patchMedia, doc, upgrade])
+  }, [mediaId, patchMedia])
 
   return {
     doc,

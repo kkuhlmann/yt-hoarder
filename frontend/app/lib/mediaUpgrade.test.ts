@@ -52,12 +52,21 @@ describe("upgradeRequestBody", () => {
 })
 
 describe("upgradeStartedMessage", () => {
-  it("names what replaces what", () => {
-    expect(upgradeStartedMessage("TRANSCRIPT", "STREAM")).toBe(
-      "Indexing the transcript. It replaces the stream-only entry when it finishes."
+  it("says the owner's item changes in place", () => {
+    expect(upgradeStartedMessage("VIDEO", "STREAM", true)).toBe(
+      "Downloading the video. The item becomes a video when it finishes."
     )
-    expect(upgradeStartedMessage("AUDIO", "TRANSCRIPT")).toBe(
+    expect(upgradeStartedMessage("AUDIO", "TRANSCRIPT", true)).toBe(
+      "Downloading the audio. The item becomes audio when it finishes."
+    )
+  })
+
+  it("names what replaces what for anyone else", () => {
+    expect(upgradeStartedMessage("AUDIO", "TRANSCRIPT", false)).toBe(
       "Downloading the audio. It replaces the transcript-only entry when it finishes."
+    )
+    expect(upgradeStartedMessage("VIDEO", "STREAM", false)).toBe(
+      "Downloading the video. It replaces the stream-only entry when it finishes."
     )
   })
 })
