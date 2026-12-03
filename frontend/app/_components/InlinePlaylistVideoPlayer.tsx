@@ -141,6 +141,7 @@ export function InlinePlaylistVideoPlayer({
           queue={mediaSessionQueue}
           autoAdvance={autoAdvance?.mediaType === "VIDEO" ? autoAdvance : undefined}
           history={playSourceOf(mediaPlayer.playlistId)}
+          className="max-w-none"
         />
 
         {showNextUp && nextTrack && (

@@ -16,7 +16,7 @@ vi.mock("axios", () => {
 })
 vi.mock("react-hot-toast", () => ({ default: { success: vi.fn(), error: vi.fn() } }))
 
-const { UpgradeMediaButton, UpgradeMediaControls, UpgradeStatus } = await import(
+const { UpgradeMediaButton, UpgradeMediaPageButton, UpgradeStatus } = await import(
   "./UpgradeMedia"
 )
 const { ActionMenu } = await import("@/app/_components/data/ActionMenu")
@@ -38,16 +38,27 @@ const posted = async () => {
   return post.mock.calls[0][1]
 }
 
-describe("UpgradeMediaControls", () => {
-  it.each(["STREAM", "TRANSCRIPT"])("offers a %s item video or audio, and no transcript", (type) => {
-    render(<UpgradeMediaControls item={{ url: URL, media_type: type }} />)
+describe("UpgradeMediaPageButton", () => {
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Download" }))
 
+  it.each([
+    ["STREAM", "Nothing is downloaded."],
+    ["TRANSCRIPT", "Only the transcript is kept."],
+  ])("offers a %s item video or audio, and no transcript", (type, note) => {
+    render(<UpgradeMediaPageButton item={{ url: URL, media_type: type }} />)
+    expect(screen.queryByRole("radio")).toBeNull()
+
+    open()
+    expect(screen.getByText(note)).toBeTruthy()
     expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Video", "Audio"])
     expect(screen.queryByRole("checkbox")).toBeNull()
   })
 
   it("starts nothing until submitted, then sends the type and quality together", async () => {
-    render(<UpgradeMediaControls item={{ url: URL, media_type: "STREAM" }} />)
+    const onStarted = vi.fn()
+    post.mockResolvedValue({ data: { task_id: "dl-9", in_place_media_details_id: 3 } })
+    render(<UpgradeMediaPageButton item={{ url: URL, media_type: "STREAM" }} onStarted={onStarted} />)
+    open()
 
     fireEvent.click(radio(/Audio/))
     fireEvent.change(screen.getByLabelText("Audio quality"), { target: { value: "64K" } })
@@ -60,14 +71,25 @@ describe("UpgradeMediaControls", () => {
       audio_quality: "64K",
       generate_transcript: false,
     })
+    await waitFor(() =>
+      expect(onStarted).toHaveBeenCalledWith("AUDIO", { taskId: "dl-9", inPlaceMediaId: 3 })
+    )
+    expect(screen.queryByRole("radio")).toBeNull()
   })
 
   it("downloads a transcript-only item at the chosen video quality", async () => {
-    render(<UpgradeMediaControls item={{ url: URL, media_type: "TRANSCRIPT" }} />)
+    render(<UpgradeMediaPageButton item={{ url: URL, media_type: "TRANSCRIPT" }} />)
+    open()
 
     fireEvent.change(screen.getByLabelText("Video quality"), { target: { value: "720P" } })
     fireEvent.click(submit("Download video"))
     expect(await posted()).toMatchObject({ media_type: "VIDEO", download_quality: "720P" })
+  })
+
+  it("offers nothing on an item with a file", () => {
+    render(<UpgradeMediaPageButton item={{ url: URL, media_type: "VIDEO" }} />)
+
+    expect(screen.queryByRole("button")).toBeNull()
   })
 })
 
@@ -165,10 +187,10 @@ describe("UpgradeStatus", () => {
   })
 })
 
-describe("UpgradeMediaControls while a download runs", () => {
-  it("shows its progress instead of the form", () => {
+describe("UpgradeMediaPageButton while a download runs", () => {
+  it("shows its progress instead of the menu", () => {
     render(
-      <UpgradeMediaControls
+      <UpgradeMediaPageButton
         item={{
           url: URL,
           media_type: "STREAM",
@@ -183,7 +205,8 @@ describe("UpgradeMediaControls while a download runs", () => {
       />
     )
 
-    expect(screen.getByText(/Downloading the audio… 55%/)).toBeTruthy()
-    expect(screen.queryByRole("radio")).toBeNull()
+    const progress = screen.getByRole("button", { name: /Downloading the audio… 55%/ })
+    expect((progress as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull()
   })
 })

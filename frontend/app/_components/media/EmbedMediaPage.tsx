@@ -7,7 +7,7 @@ import { LoadingSpinner } from "@/app/_components/LoadingSpinner"
 import { EmbedClipControls } from "@/app/_components/media/EmbedClipControls"
 import { MediaInfo } from "@/app/_components/media/MediaInfo"
 import { MediaPage } from "@/app/_components/media/MediaPage"
-import { UpgradeMediaControls } from "@/app/_components/media/UpgradeMedia"
+import { UpgradeMediaPageButton } from "@/app/_components/media/UpgradeMedia"
 import { YouTubeEmbed } from "@/app/_components/transcript/YouTubeEmbed"
 import {
   resumePosition,
@@ -23,9 +23,9 @@ import { useOffline } from "@/app/context/OfflineContext"
 /**
  * The page for an item with no file to play: a transcript-only or stream-only item, or
  * deleted media that kept its transcript. It plays through the YouTube embed (or, for
- * another site, links out). The transcript is always shown, since it is the point of the
- * page, except for a stream-only item, which has none. A COMPLETE no-file item also offers
- * to download (or index) itself.
+ * another site, links out). The transcript panel follows the same toggle as every media
+ * page, so the entry points that come for a transcript turn it on (`showTranscriptPanel`).
+ * A COMPLETE no-file item also offers, in the header, to download itself.
  */
 export function EmbedMediaPage({
   target,
@@ -136,7 +136,21 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
       onReturn={onReturn}
       currentTime={currentTime}
       onSeek={seek}
-      alwaysShowTranscript={!streamOnly}
+      actions={
+        doc &&
+        !offlineMode &&
+        doc.media.status === "COMPLETE" && (
+          <UpgradeMediaPageButton
+            item={doc.media}
+            onStarted={(target, started) => {
+              // Only a change of this item itself; anyone else gets a row of their own.
+              if (started.inPlaceMediaId === doc.media.id) {
+                markUpgradeStarted(target, started.taskId)
+              }
+            }}
+          />
+        )
+      }
     >
       {failed ? (
         <p className="text-sm text-status-error">This item couldn&apos;t be loaded.</p>
@@ -197,17 +211,6 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
             rating={doc.media.status === "COMPLETE" ? doc.media.rating : undefined}
             onRate={rate}
           />
-          {!offlineMode && doc.media.status === "COMPLETE" && (
-            <UpgradeMediaControls
-              item={doc.media}
-              onStarted={(target, started) => {
-                // Only a change of this item itself; anyone else gets a row of their own.
-                if (started.inPlaceMediaId === doc.media.id) {
-                  markUpgradeStarted(target, started.taskId)
-                }
-              }}
-            />
-          )}
         </>
       )}
     </MediaPage>

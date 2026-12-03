@@ -302,7 +302,8 @@ you had opened it before, so **Plays** and **Most Played** show the whole total.
 ### Transcripts
 
 - **Watch with the transcript.** The **Transcript** button on any media page shows it beside the
-  player (below it on a phone). The playing line is highlighted, clicking a line jumps there, and the
+  player (below it on a phone); press it again to hide it and give the player the full width. The
+  page remembers your choice, and opening an item for its transcript shows it again. The playing line is highlighted, clicking a line jumps there, and the
   search box filters to matching lines. Media without one offers **Generate transcript**, which
   uses the video's English YouTube captions when it can fetch them and runs Whisper otherwise.
 - **The Transcripts view**, picked at the top of the Library tab, lists everything you can search:
@@ -311,8 +312,8 @@ you had opened it before, so **Plays** and **Most Played** show the whole total.
 - **Transcript-only items** keep just the transcript and a thumbnail. The text comes from YouTube's
   English captions, or from Whisper run on a temporary audio download when there are none. They play
   through YouTube's privacy-enhanced embed (`youtube-nocookie.com`) and remember your position. They
-  show in the All view but not in Downloads or playlists, and their page and row offer **Download
-  video** and **Download audio**.
+  show in the All view but not in Downloads or playlists, and the **Download** button on their page,
+  like the ⬆ on their row, offers **Download video** and **Download audio**.
 - **Clip without a file.** The scissors on a YouTube item's row, or **Create Clip** under its embedded
   player, saves a section as MP4 or MP3; the server fetches just that part from YouTube.
 
@@ -338,11 +339,12 @@ transcript, so you can watch it here through YouTube's privacy-enhanced embed.
   title, channel and thumbnail are fetched, and shows *Added for streaming*.
 - **It lives in the All and Stream only views**, with ratings, tags, sharing and the resume position
   like anything else, but not in Downloads, playlists or offline mode, since there is no file.
-- **Keep more of it later.** Its page and row actions offer **Download video** and **Download audio**,
-  and its transcript controls **Generate transcript**. The item itself becomes what you asked for,
-  with its tags, rating, resume position and play history, once that finishes; until then it stays
-  watchable, and a download that fails leaves it as it was. Only the item's owner (or an admin) can
-  change it this way; anyone else who downloads it gets a copy of their own.
+- **Keep more of it later.** Its page's **Download** button and its row's ⬆ offer **Download video**
+  and **Download audio**, and its transcript controls **Generate transcript**. The item itself
+  becomes what you asked for, with its tags, rating, resume position and play history, once that
+  finishes; until then it stays watchable, and a download that fails leaves it as it was. Only the
+  item's owner (or an admin) can change it this way; anyone else who downloads it gets a copy of
+  their own.
 - **Clip it** from its row's scissors or its page, as for transcript-only items: the server fetches
   just that section.
 - It doesn't count toward your storage limit, and a subscription set to Stream only adds a channel's

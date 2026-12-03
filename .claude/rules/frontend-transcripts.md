@@ -12,21 +12,27 @@ paths:
 # The media page and transcripts
 
 **One page plays everything, with its transcript beside it; there is deliberately no transcript
-modal.** `media/MediaPage.tsx` is the frame: the way back, `TranscriptButton`, and `TranscriptPanel`
-(beside the player on `lg`, below it on phones). Each host owns its playback, renders its player and
-info as children, and calls `useMediaTranscript(mediaId)` itself. The hosts:
+modal.** `media/MediaPage.tsx` is the frame: the way back, the host's own header `actions` (the embed
+page's Download), `TranscriptButton`, and `TranscriptPanel` (beside the player on `lg`, below it on
+phones). Each host owns its playback, renders its player and info as children, and calls
+`useMediaTranscript(mediaId)` itself. The hosts:
 - `DownloadsCard`'s video page
 - `InlinePlaylistVideoPlayer`, the library queue and playlists
 - `EmbedMediaPage`, for no-file items, through YouTube
 - `AudioMediaPage`, which follows the bottom bar
 
-A new playback surface should be one more host, not a second copy of the panel.
+A new playback surface should be one more host, not a second copy of the panel. **A host's player
+fills its column**, so a video is as wide as a stream's embed: `VideoPlayer` takes
+`className="max-w-none"` here, since its default 896px cap is for the clip surfaces.
 
 - **`useMediaTranscript` polls only while a job runs.** It opens the panel itself when a job it was
   watching delivers. The panel's open state is one remembered preference (`showTranscript`, read
-  through `useTranscriptOpen`). Entry points that came *for* a transcript switch it on via
-  `showTranscriptPanel()`: the Transcripts view, transcript search hits, and the bottom bar's
-  transcript button.
+  through `useTranscriptOpen`), on every page, a transcript-only item's included, so hiding it gives
+  the player the full width. Entry points that came *for* a transcript switch it on via
+  `showTranscriptPanel()`: the Transcripts view, transcript search hits, a transcript-only row, a
+  deep link to anything but a stream-only item, and the bottom bar's transcript button. A new way
+  into a page with a transcript to show needs the same call, or it opens with the panel the user last
+  hid.
 - **`MediaPage` hides a closed panel with `<Activity>` rather than unmounting it.** In Chromium,
   closing the panel on a long transcript (~1,800 passages) spent ~40 ms in the browser's native
   `removeChild`, not in React, so no render optimisation could reach it. Rebuilding the rows on

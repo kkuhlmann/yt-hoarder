@@ -1,12 +1,13 @@
 "use client"
 
-import { useState } from "react"
+import { type ReactElement, useState } from "react"
 import {
   ArrowUpCircleIcon,
   ClockIcon,
   NoSymbolIcon,
   XMarkIcon,
 } from "@heroicons/react/20/solid"
+import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { MediaActions } from "@/app/_hooks/useMediaActions"
 import { type UpgradeStarted, useMediaUpgrade } from "@/app/_hooks/useMediaUpgrade"
@@ -89,31 +90,68 @@ function UpgradeForm({
   )
 }
 
+type OnStarted = (target: UpgradeTarget, started: UpgradeStarted) => void
+
 /**
- * A row action: downloads a stream-only or transcript-only item.
+ * The form in a popover, opened by `trigger` (told whether a request is in flight).
  *
- * Submits through its own hook, like OfflineDownloadButton, so no list surface has to
- * wire a handler through buildMediaActions for it. `onStarted` hears what the server
- * accepted, for a list to show the change before its next poll.
+ * Submits through its own hook, like OfflineDownloadButton, so no surface has to wire a
+ * handler through buildMediaActions for it. `onStarted` hears what the server accepted,
+ * for the surface to show the change before its next poll.
  */
-export function UpgradeMediaButton({
-  row,
+function UpgradePopover({
+  item,
   onStarted,
+  note,
+  trigger,
 }: {
-  row: Item
-  onStarted?: (target: UpgradeTarget, started: UpgradeStarted) => void
+  item: Item
+  onStarted?: OnStarted
+  note?: string
+  trigger: (disabled: boolean) => ReactElement
 }) {
   const [open, setOpen] = useState(false)
   const closeActionMenu = useCloseActionMenu()
   const { upgrade, pending } = useMediaUpgrade()
-  if (upgradeTargets(row.media_type).length === 0) return null
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+      <PopoverTrigger asChild>{trigger(pending !== null)}</PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-auto p-3"
+        data-action-menu-keep-open=""
+        onClick={(e) => e.stopPropagation()}
+      >
+        {note && <p className="mb-2 text-xs font-mono text-text-muted">{note}</p>}
+        <UpgradeForm
+          item={item}
+          disabled={pending !== null}
+          onSubmit={(target, quality) => {
+            setOpen(false)
+            closeActionMenu()
+            void upgrade(item.url, item.media_type, target, quality).then((started) => {
+              if (started) onStarted?.(target, started)
+            })
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** A row action: downloads a stream-only or transcript-only item. */
+export function UpgradeMediaButton({ row, onStarted }: { row: Item; onStarted?: OnStarted }) {
+  if (upgradeTargets(row.media_type).length === 0) return null
+
+  return (
+    <UpgradePopover
+      item={row}
+      onStarted={onStarted}
+      trigger={(disabled) => (
         <button
           onClick={(e) => e.stopPropagation()}
-          disabled={pending !== null}
+          disabled={disabled}
           // Inside the touch ⋯ menu, which must stay open under this popover (ActionMenu).
           data-action-menu-keep-open=""
           className="p-1 rounded hover:bg-matrix/20 transition-colors inline-flex disabled:opacity-30"
@@ -121,26 +159,8 @@ export function UpgradeMediaButton({
         >
           <ArrowUpCircleIcon className="text-text-muted hover:text-matrix" />
         </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="w-auto p-3"
-        data-action-menu-keep-open=""
-        onClick={(e) => e.stopPropagation()}
-      >
-        <UpgradeForm
-          item={row}
-          disabled={pending !== null}
-          onSubmit={(target, quality) => {
-            setOpen(false)
-            closeActionMenu()
-            void upgrade(row.url, row.media_type, target, quality).then((started) => {
-              if (started) onStarted?.(target, started)
-            })
-          }}
-        />
-      </PopoverContent>
-    </Popover>
+      )}
+    />
   )
 }
 
@@ -234,46 +254,44 @@ export function UpgradeStatus({
 }
 
 /**
- * The same form inline, for the item's own page; the download's progress while it runs.
- * `onStarted` hears what the server accepted, for the page to show it before it polls.
+ * The same menu behind a Download button, for the header of the item's own page; the
+ * download's progress in its place while it runs.
  */
-export function UpgradeMediaControls({
-  item,
-  onStarted,
-}: {
-  item: Item
-  onStarted?: (target: UpgradeTarget, started: UpgradeStarted) => void
-}) {
-  const { upgrade, pending } = useMediaUpgrade()
+export function UpgradeMediaPageButton({ item, onStarted }: { item: Item; onStarted?: OnStarted }) {
   if (upgradeTargets(item.media_type).length === 0) return null
   const task = shownUpgradeTask(item)
 
   if (task && RUNNING.has(task.status)) {
-    const what = task.media_type === "VIDEO" ? "video" : "audio"
+    const video = task.media_type === "VIDEO"
     const pct = Math.floor(task.progress ?? 0)
+    const working = task.status === "IN_PROGRESS" || task.status === "POSTPROCESSING"
     return (
-      <span className="text-xs font-mono text-text-muted">
-        {task.status === "IN_PROGRESS" || task.status === "POSTPROCESSING"
-          ? `Downloading the ${what}… ${pct}%. It becomes the item when it finishes.`
-          : `The ${what} download is queued. It becomes the item when it finishes.`}
-      </span>
+      <Button variant="outline" size="sm" disabled className="gap-2">
+        {working ? <ProgressRing percent={pct} /> : <ClockIcon className="animate-pulse" />}
+        {working
+          ? `Downloading the ${video ? "video" : "audio"}… ${pct}%`
+          : `${video ? "Video" : "Audio"} download queued`}
+      </Button>
     )
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-xs font-mono text-text-muted">
-        {item.media_type === "STREAM" ? "Nothing is downloaded." : "Only the transcript is kept."}
-      </span>
-      <UpgradeForm
-        item={item}
-        disabled={pending !== null}
-        onSubmit={(target, quality) =>
-          void upgrade(item.url, item.media_type, target, quality).then((started) => {
-            if (started) onStarted?.(target, started)
-          })
-        }
-      />
-    </div>
+    <UpgradePopover
+      item={item}
+      onStarted={onStarted}
+      note={item.media_type === "STREAM" ? "Nothing is downloaded." : "Only the transcript is kept."}
+      trigger={(disabled) => (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={disabled}
+          className="gap-2"
+          title="Download this item; it becomes the item when it finishes"
+        >
+          <ArrowUpCircleIcon />
+          Download
+        </Button>
+      )}
+    />
   )
 }

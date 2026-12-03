@@ -59,15 +59,16 @@ Tables, cards, scopes and the actions on a row. The media page itself is `fronte
 - **Upgrades are plain `POST /ytdl/` requests** (`lib/mediaUpgrade.ts`, `useMediaUpgrade`). For the
   owner the server changes the item in place (see `media-types.md`), and says so with
   `in_place_media_details_id`; anyone else gets a row of their own.
-  - **Downloads** come from the upgrade menu on a stream-only or transcript-only item's row and its
-    embed page. Both render one form (`UpgradeForm`): `MediaModeSelector` limited to Video and
-    Audio, the download form's quality list, and a submit button; nothing is sent before it. It
-    never asks for a transcript: the row's book icon makes one afterwards, and a transcript-only
-    item keeps its own.
+  - **Downloads** come from the upgrade menu on a stream-only or transcript-only item's row and the
+    Download button in its embed page's header. Both open one popover (`UpgradePopover`) around one
+    form (`UpgradeForm`): `MediaModeSelector` limited to Video and Audio, the download form's
+    quality list, and a submit button; nothing is sent before it. It never asks for a transcript:
+    the row's book icon makes one afterwards, and a transcript-only item keeps its own.
   - **While the download runs the item is still what it was**, so its progress is the row's
     `upgrade_task`, not its status. The ⬆ cell (`UpgradeStatus`) shows it the way `TranscriptStatus`
     shows a transcript job, with cancel and, after a failure, retry for the owner or an admin; the
-    embed page's controls show it in place of the form, and `useMediaTranscript` polls until it lands.
+    embed page's header shows it in place of its Download button, and `useMediaTranscript` polls
+    until it lands.
     A request the server took for the owner's own item is shown queued at once (`markUpgradeQueued`).
   - **A stream-only item's transcript** comes from its Generate transcript controls, the row's book
     icon and the media page's button, through `POST …/transcripts/{id}/create`, not from that menu.

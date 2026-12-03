@@ -810,7 +810,10 @@ export function DownloadsCard({
         thumbnail_path: media.thumbnail_path,
       })
     },
-    onEmbed: (media, seconds) => openEmbedPage(media.id, seconds),
+    onEmbed: (media, seconds) => {
+      if (media.media_type !== "STREAM") showTranscriptPanel()
+      openEmbedPage(media.id, seconds)
+    },
     onHandled: onDeepLinkHandled,
   })
 
@@ -834,6 +837,12 @@ export function DownloadsCard({
     },
     [onAudioPageChange]
   )
+
+  // A transcript search hit with no file to play: its embed page, panel showing.
+  const openTranscriptHit = (mediaId: number, seconds: number) => {
+    showTranscriptPanel()
+    openEmbedPage(mediaId, seconds)
+  }
 
   /**
    * Opens a row for its transcript (the Transcripts view): its own page, panel showing.
@@ -1109,6 +1118,7 @@ export function DownloadsCard({
                 onTimeUpdate={setVideoCurrentTime}
                 videoRefCallback={handleVideoRef}
                 history={LIBRARY_PLAY}
+                className="max-w-none"
               />
               {rowSelect.resumed && (
                 <p className="text-xs font-mono text-text-muted text-center">
@@ -1315,7 +1325,7 @@ export function DownloadsCard({
                     loading={loading}
                     setRowSelect={setRowSelect}
                     setDisplayVideo={showTranscriptVideo}
-                    onOpenTranscript={openEmbedPage}
+                    onOpenTranscript={openTranscriptHit}
                     searchQuery={semanticSearch}
                   />
                   </>
