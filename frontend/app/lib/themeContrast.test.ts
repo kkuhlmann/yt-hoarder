@@ -9,6 +9,7 @@ import {
   THEME_PAIRS,
   type RGBA,
 } from "./themeContrast"
+import { GEO_DEFAULT_COLORS } from "./geoColors"
 
 const css = readFileSync(path.join(__dirname, "../globals.css"), "utf8")
 const themes = parseThemes(css)
@@ -25,14 +26,11 @@ const STATIC_EXCEPTIONS: Record<string, string[]> = {
 // Themes whose button colours have not been raised to AA yet. Each theme-fix task
 // removes its themes from this set; it must end empty.
 const PENDING_THEMES = new Set<string>([
-  "aim", "amber", "angelfire", "aol", "apple2", "atari", "barbie", "bios", "blueprint", "bonzi",
-  "borland", "catppuccin", "construction", "craigslist", "cyberpunk", "discord", "doom", "dracula",
-  "flash", "forest", "gameboy", "google", "gruvbox", "hackernews", "highcontrast", "hotdog",
-  "ibm3270", "irc", "kazaa", "lavender", "limewire", "lisafrank", "livejournal", "miami",
-  "minecraft", "monokai", "mspaint", "myspace", "napster", "neopets", "newgrounds", "newspaper",
-  "nightowl", "nord", "ocean", "onedark", "oregon", "outrun", "pipboy", "rave", "reddit", "sepia",
-  "solarized-dark", "solarized-light", "spectrum", "spotify", "sunset", "synthwave", "teletext",
-  "tron", "ubuntu", "vaporwave", "virtualboy", "web2", "wikipedia", "winamp", "y2k",
+  "amber", "apple2", "atari", "bios", "blueprint", "borland", "catppuccin", "cyberpunk", "discord",
+  "doom", "dracula", "flash", "forest", "gameboy", "gruvbox", "highcontrast", "ibm3270", "irc",
+  "monokai", "newgrounds", "nightowl", "nord", "ocean", "onedark", "oregon", "outrun", "pipboy",
+  "rave", "solarized-dark", "spectrum", "spotify", "sunset", "synthwave", "teletext", "tron",
+  "ubuntu", "vaporwave", "virtualboy", "winamp",
 ])
 
 describe("colour helpers", () => {
@@ -94,6 +92,16 @@ function failuresFor(theme: string): Failure[] {
   }
   return out
 }
+
+describe("geocities defaults", () => {
+  // ThemePicker applies GEO_DEFAULT_COLORS at runtime, so the CSS fallback must match them
+  // or the contrast checked here is not what anyone sees.
+  it("match between the theme block and ThemePicker", () => {
+    expect(themes.geocities["--geo-primary"]).toBe(GEO_DEFAULT_COLORS.primary)
+    expect(themes.geocities["--geo-secondary"]).toBe(GEO_DEFAULT_COLORS.secondary)
+    expect(themes.geocities["--geo-accent"]).toBe(GEO_DEFAULT_COLORS.accent)
+  })
+})
 
 describe("button colour pairs meet WCAG AA", () => {
   it.each(Object.keys(themes))("%s", (theme) => {
