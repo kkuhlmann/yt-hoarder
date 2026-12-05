@@ -26,7 +26,7 @@ export function StarRating({ rating, onRate, compact = false, titleFor = rateTit
       <StarSolid className={`${size} text-status-warning`} />
     ) : (
       <StarOutline
-        className={`${size} text-text-muted/40 ${onRate ? "hover:text-status-warning/60" : ""}`}
+        className={`${size} text-text-muted ${onRate ? "hover:text-status-warning" : ""}`}
       />
     )
 

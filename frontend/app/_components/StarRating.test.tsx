@@ -28,4 +28,11 @@ describe("StarRating", () => {
     expect(screen.getByTitle("Rated 2 stars")).toBeDefined()
     expect(container.querySelectorAll("svg")).toHaveLength(5)
   })
+
+  it("draws an empty star at full muted contrast, not faded", () => {
+    render(<StarRating rating={3} onRate={vi.fn()} />)
+    const empty = screen.getByTitle("Rate 5 stars").querySelector("svg")!
+    expect(empty.getAttribute("class")).toContain("text-text-muted")
+    expect(empty.getAttribute("class")).not.toMatch(/text-text-muted\/\d/)
+  })
 })

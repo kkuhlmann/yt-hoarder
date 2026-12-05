@@ -185,7 +185,7 @@ export function NavigationBar() {
   )
 
   return (
-    <nav className="sticky top-0 z-40 w-full border-b border-border bg-bg-terminal/95 backdrop-blur-sm supports-backdrop-filter:bg-bg-terminal/60">
+    <nav className="sticky top-0 z-40 w-full border-b border-border bg-bg-terminal/95 backdrop-blur-sm">
       {/* Standalone iOS draws the page under the status bar (viewportFit cover +
           black-translucent, layout.tsx); light themes paint this dark in globals.css
           so the white clock stays legible. */}

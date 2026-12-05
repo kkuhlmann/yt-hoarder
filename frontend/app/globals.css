@@ -201,7 +201,7 @@
 
   /* Status colors */
   --status-success: #00ff41;
-  --status-error: #ff6b6b;
+  --status-error: #ff8989;
   --status-warning: #ffb347;
   --status-info: #58a6ff;
   --status-queued: #8b5cf6;
@@ -238,7 +238,7 @@
   --font-sans: "Lucida Grande", "Lucida Sans Unicode", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "Lucida Grande", "Lucida Sans Unicode", "Helvetica Neue", Helvetica, Arial, sans-serif;
 
-  --matrix-green: #1e7fff;
+  --matrix-green: #134f9e;
   --matrix-bright: #5ba3ff;
   --matrix-dim: #0850b8;
   --matrix-glow: rgba(30, 127, 255, 0.25);
@@ -250,7 +250,7 @@
 
   --text-primary: #1c1c1c;
   --text-secondary: #525252;
-  --text-muted: #888888;
+  --text-muted: #6d6d6d;
   --border-color: #b8b8b8;
 
   --radius: 0.625rem;
@@ -308,8 +308,8 @@
   --scrollbar-border: 1px solid #8a8a8a;
 
   --status-success: #2e8b2e;
-  --status-error: #d32f2f;
-  --status-warning: #ed8b00;
+  --status-error: #972222;
+  --status-warning: #d47b00;
   --status-info: #1976d2;
   --status-queued: #7b1fa2;
 
@@ -319,7 +319,7 @@
   --card-foreground: 0 0% 11%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 11%;
-  --primary: 214 100% 56%;
+  --primary: 214 80% 50%;
   --primary-foreground: 0 0% 100%;
   --secondary: 0 0% 89%;
   --secondary-foreground: 0 0% 11%;
@@ -467,7 +467,7 @@
 
   --text-primary: #000000;
   --text-secondary: #000000;
-  --text-muted: #808080;
+  --text-muted: #4b4b4b;
   --border-color: #808080;
 
   --radius: 0px;
@@ -525,8 +525,8 @@
   --scrollbar-border: 2px outset #c0c0c0;
 
   --status-success: #008000;
-  --status-error: #ff0000;
-  --status-warning: #808000;
+  --status-error: #710000;
+  --status-warning: #6a6a00;
   --status-info: #000080;
   --status-queued: #800080;
 
@@ -737,7 +737,7 @@
   --scrollbar-border: 1px solid #000000;
 
   --status-success: #006600;
-  --status-error: #CC0000;
+  --status-error: #950000;
   --status-warning: #996600;
   --status-info: #000066;
   --status-queued: #666666;
@@ -879,7 +879,7 @@
   --font-sans: Tahoma, "Segoe UI", Arial, sans-serif;
   --font-mono: "Lucida Console", "Courier New", monospace;
 
-  --matrix-green: #3B77BC;
+  --matrix-green: #244771;
   --matrix-bright: #4A8BD0;
   --matrix-dim: #003C74;
   --matrix-glow: rgba(59, 119, 188, 0.25);
@@ -891,7 +891,7 @@
 
   --text-primary: #000000;
   --text-secondary: #1c1c1c;
-  --text-muted: #808080;
+  --text-muted: #676767;
   --border-color: #ACA899;
 
   --radius: 0.375rem;
@@ -949,8 +949,8 @@
   --scrollbar-border: 1px solid #ACA899;
 
   --status-success: #008000;
-  --status-error: #CC0000;
-  --status-warning: #FAC458;
+  --status-error: #880000;
+  --status-warning: #A8843B;
   --status-info: #3B77BC;
   --status-queued: #808080;
 
@@ -960,7 +960,7 @@
   --card-foreground: 0 0% 0%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 0%;
-  --primary: 215 52% 55%;
+  --primary: 215 43% 50%;
   --primary-foreground: 0 0% 100%;
   --secondary: 43 8% 91%;
   --secondary-foreground: 0 0% 0%;
@@ -1308,14 +1308,14 @@
   --matrix-dim: #AAAAAA;
   --matrix-glow: rgba(255, 255, 255, 0.2);
 
-  --bg-void: #333333;
-  --bg-terminal: #555555;
-  --bg-surface: #666666;
-  --bg-elevated: #777777;
+  --bg-void: #2A2A2A;
+  --bg-terminal: #3A3A3A;
+  --bg-surface: #404040;
+  --bg-elevated: #464646;
 
   --text-primary: #FFFFFF;
   --text-secondary: #E0E0E0;
-  --text-muted: #AAAAAA;
+  --text-muted: #C4C4C4;
   --border-color: #222222;
 
   --radius: 0.25rem;
@@ -1329,7 +1329,7 @@
   --btn-destructive-text: #FFFFFF;
   --btn-destructive-border: 1px solid #662222;
 
-  --card-bg: #555555;
+  --card-bg: #3A3A3A;
   --card-border: 1px solid #222222;
   --card-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
   --card-title-bg: #000000;
@@ -1341,7 +1341,7 @@
   --input-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
   --input-focus-ring: 0 0 0 2px #FFFFFF;
 
-  --dialog-bg: #555555;
+  --dialog-bg: #3A3A3A;
   --dialog-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
   --dialog-overlay-bg: rgba(0, 0, 0, 0.5);
 
@@ -1373,7 +1373,7 @@
   --scrollbar-border: 1px solid #333333;
 
   --status-success: #55CC55;
-  --status-error: #FF5555;
+  --status-error: #FFF5F5;
   --status-warning: #FFBB33;
   --status-info: #55AAFF;
   --status-queued: #CC88FF;
@@ -1409,7 +1409,7 @@
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #0050C0;
+  --matrix-green: #003E94;
   --matrix-bright: #3080E0;
   --matrix-dim: #003080;
   --matrix-glow: rgba(0, 80, 192, 0.25);
@@ -1479,8 +1479,8 @@
   --scrollbar-border: 1px solid #999988;
 
   --status-success: #008800;
-  --status-error: #CC0000;
-  --status-warning: #CC8800;
+  --status-error: #840000;
+  --status-warning: #B07600;
   --status-info: #0050C0;
   --status-queued: #7733AA;
 
@@ -1733,8 +1733,8 @@
   --matrix-glow: rgba(15, 56, 15, 0.3);
 
   --bg-void: #9BBC0F;
-  --bg-terminal: #8BAC0F;
-  --bg-surface: #7B9A0E;
+  --bg-terminal: #9BBC0F;
+  --bg-surface: #8BAC0F;
   --bg-elevated: #9BBC0F;
 
   --text-primary: #0F380F;
@@ -1753,7 +1753,7 @@
   --btn-destructive-text: #9BBC0F;
   --btn-destructive-border: 2px solid #306230;
 
-  --card-bg: #8BAC0F;
+  --card-bg: #9BBC0F;
   --card-border: 2px solid #306230;
   --card-shadow: 2px 2px 0 #0F380F;
   --card-title-bg: #306230;
@@ -1765,7 +1765,7 @@
   --input-shadow: none;
   --input-focus-ring: 0 0 0 2px #0F380F;
 
-  --dialog-bg: #8BAC0F;
+  --dialog-bg: #9BBC0F;
   --dialog-shadow: 4px 4px 0 #0F380F;
   --dialog-overlay-bg: rgba(15, 56, 15, 0.5);
 
@@ -2575,7 +2575,7 @@
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #7030A0;
+  --matrix-green: #29113A;
   --matrix-bright: #9050C0;
   --matrix-dim: #502080;
   --matrix-glow: rgba(112, 48, 160, 0.25);
@@ -2583,11 +2583,11 @@
   --bg-void: #5F5F7F;
   --bg-terminal: #9E9EB8;
   --bg-surface: #ADADC4;
-  --bg-elevated: #8E8EA8;
+  --bg-elevated: #B8B8CC;
 
   --text-primary: #000000;
   --text-secondary: #1A1A2E;
-  --text-muted: #4A4A5E;
+  --text-muted: #323241;
   --border-color: #4A4A60;
 
   --radius: 0px;
@@ -2645,8 +2645,8 @@
   --scrollbar-border: 1px solid #5F5F7F;
 
   --status-success: #228B22;
-  --status-error: #CC0000;
-  --status-warning: #CC8800;
+  --status-error: #3D0000;
+  --status-warning: #6D4800;
   --status-info: #2266AA;
   --status-queued: #8B5F94;
 
@@ -2656,7 +2656,7 @@
   --card-foreground: 0 0% 0%;
   --popover: 240 12% 67%;
   --popover-foreground: 0 0% 0%;
-  --primary: 291 24% 60%;
+  --primary: 291 16% 49%;
   --primary-foreground: 0 0% 100%;
   --secondary: 240 10% 60%;
   --secondary-foreground: 0 0% 0%;
@@ -2686,9 +2686,9 @@
   --matrix-dim: #CCCC00;
   --matrix-glow: rgba(255, 255, 0, 0.3);
 
-  --bg-void: #FF0000;
-  --bg-terminal: #FF0000;
-  --bg-surface: #CC0000;
+  --bg-void: #CC0000;
+  --bg-terminal: #CC0000;
+  --bg-surface: #AA0000;
   --bg-elevated: #FF3333;
 
   --text-primary: #FFFF00;
@@ -2707,7 +2707,7 @@
   --btn-destructive-text: #FFFF00;
   --btn-destructive-border: 2px outset #333333;
 
-  --card-bg: #FF0000;
+  --card-bg: #CC0000;
   --card-border: none;
   --card-shadow: inset -1px -1px 0 #800000, inset 1px 1px 0 #FF6666, inset -2px -2px 0 #660000, inset 2px 2px 0 #FF9999;
   --card-title-bg: #FFFF00;
@@ -2719,7 +2719,7 @@
   --input-shadow: none;
   --input-focus-ring: 0 0 0 2px #FFFF00;
 
-  --dialog-bg: #FF0000;
+  --dialog-bg: #CC0000;
   --dialog-shadow: inset -1px -1px 0 #800000, inset 1px 1px 0 #FF6666;
   --dialog-overlay-bg: rgba(0, 0, 0, 0.5);
 
@@ -4489,8 +4489,8 @@
   --matrix-glow: rgba(0, 255, 255, 0.3);
 
   --bg-void: #9900FF;
-  --bg-terminal: #AA22FF;
-  --bg-surface: #BB44FF;
+  --bg-terminal: #8800DD;
+  --bg-surface: #9911EE;
   --bg-elevated: #CC66FF;
 
   --text-primary: #FFFFFF;
@@ -4509,7 +4509,7 @@
   --btn-destructive-text: #FFFF00;
   --btn-destructive-border: 2px solid #FFFF00;
 
-  --card-bg: rgba(170, 34, 255, 0.8);
+  --card-bg: rgba(136, 0, 221, 0.8);
   --card-border: 3px solid #FF00CC;
   --card-shadow: 4px 4px 0 #00FFFF;
   --card-title-bg: linear-gradient(90deg, #FF0066, #FFFF00, #00FF66, #0066FF);
@@ -4521,7 +4521,7 @@
   --input-shadow: none;
   --input-focus-ring: 0 0 0 2px #00FFFF;
 
-  --dialog-bg: #AA22FF;
+  --dialog-bg: #8800DD;
   --dialog-shadow: 6px 6px 0 #00FFFF;
   --dialog-overlay-bg: rgba(153, 0, 255, 0.5);
 
@@ -5013,19 +5013,19 @@
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #CCCCFF;
+  --matrix-green: #FAFAFF;
   --matrix-bright: #DDDDFF;
   --matrix-dim: #AAAADD;
   --matrix-glow: rgba(204, 204, 255, 0.25);
 
-  --bg-void: #506878;
-  --bg-terminal: #607888;
-  --bg-surface: #708898;
-  --bg-elevated: #5A7080;
+  --bg-void: #2C4050;
+  --bg-terminal: #33495A;
+  --bg-surface: #364C5C;
+  --bg-elevated: #3A5060;
 
   --text-primary: #FFFFFF;
-  --text-secondary: #E0E0E0;
-  --text-muted: #A0B0B8;
+  --text-secondary: #F0F0F0;
+  --text-muted: #DAE0E3;
   --border-color: #405868;
 
   --radius: 0.25rem;
@@ -5039,7 +5039,7 @@
   --btn-destructive-text: #FFFFFF;
   --btn-destructive-border: 1px solid #662222;
 
-  --card-bg: #607888;
+  --card-bg: #33495A;
   --card-border: 1px solid #405868;
   --card-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
   --card-title-bg: linear-gradient(90deg, #506878 0%, #CCCCFF 100%);
@@ -5051,7 +5051,7 @@
   --input-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.15);
   --input-focus-ring: 0 0 0 1px #CCCCFF;
 
-  --dialog-bg: #607888;
+  --dialog-bg: #33495A;
   --dialog-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   --dialog-overlay-bg: rgba(0, 0, 0, 0.45);
 
@@ -5083,7 +5083,7 @@
   --scrollbar-border: 1px solid #405868;
 
   --status-success: #55BB55;
-  --status-error: #FFCCCC;
+  --status-error: #FFF1F1;
   --status-warning: #DDAA44;
   --status-info: #5588DD;
   --status-queued: #8888CC;
@@ -5094,7 +5094,7 @@
   --card-foreground: 0 0% 100%;
   --popover: 200 16% 45%;
   --popover-foreground: 0 0% 100%;
-  --primary: 240 33% 63%;
+  --primary: 240 22% 54%;
   --primary-foreground: 0 0% 100%;
   --secondary: 200 14% 50%;
   --secondary-foreground: 0 0% 100%;
@@ -5119,7 +5119,7 @@
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #005599;
+  --matrix-green: #005294;
   --matrix-bright: #0077CC;
   --matrix-dim: #004477;
   --matrix-glow: rgba(0, 85, 153, 0.2);
@@ -5131,7 +5131,7 @@
 
   --text-primary: #000000;
   --text-secondary: #333333;
-  --text-muted: #777766;
+  --text-muted: #6B6B5C;
   --border-color: #AAAA88;
 
   --radius: 0.25rem;
@@ -5189,7 +5189,7 @@
   --scrollbar-border: 1px solid #888866;
 
   --status-success: #228822;
-  --status-error: #CC3333;
+  --status-error: #972626;
   --status-warning: #AA8800;
   --status-info: #005599;
   --status-queued: #777766;
@@ -6709,7 +6709,7 @@
   --font-sans: "Segoe UI", "Inter Variable", system-ui, sans-serif;
   --font-mono: "Consolas", "JetBrains Mono Variable", monospace;
 
-  --matrix-green: #1E90FF;
+  --matrix-green: #104C86;
   --matrix-bright: #4DA6FF;
   --matrix-dim: #0070DD;
   --matrix-glow: rgba(30, 144, 255, 0.25);
@@ -6721,7 +6721,7 @@
 
   --text-primary: #1A1A2E;
   --text-secondary: #2A3A5E;
-  --text-muted: #6A7A9E;
+  --text-muted: #5C6A8A;
   --border-color: rgba(100, 150, 200, 0.4);
 
   --radius: 0.625rem;
@@ -6779,8 +6779,8 @@
   --scrollbar-border: none;
 
   --status-success: #2E9E2E;
-  --status-error: #D03030;
-  --status-warning: #E0A000;
+  --status-error: #8A2020;
+  --status-warning: #AF7D00;
   --status-info: #1E90FF;
   --status-queued: #6A7A9E;
 
@@ -6790,7 +6790,7 @@
   --card-foreground: 240 25% 14%;
   --popover: 210 50% 95%;
   --popover-foreground: 240 25% 14%;
-  --primary: 210 100% 56%;
+  --primary: 210 78% 46%;
   --primary-foreground: 0 0% 100%;
   --secondary: 207 30% 87%;
   --secondary-foreground: 240 25% 14%;
@@ -7345,7 +7345,7 @@
   --font-sans: Tahoma, "Microsoft Sans Serif", Arial, sans-serif;
   --font-mono: "Lucida Console", "Courier New", monospace;
 
-  --matrix-green: #224477;
+  --matrix-green: #214172;
   --matrix-bright: #336699;
   --matrix-dim: #1A3360;
   --matrix-glow: rgba(34, 68, 119, 0.25);
@@ -7357,7 +7357,7 @@
 
   --text-primary: #000000;
   --text-secondary: #222222;
-  --text-muted: #888888;
+  --text-muted: #565656;
   --border-color: #808080;
 
   --radius: 0.125rem;
@@ -7415,8 +7415,8 @@
   --scrollbar-border: 2px outset #D4D0C8;
 
   --status-success: #008000;
-  --status-error: #CC0000;
-  --status-warning: #808000;
+  --status-error: #7F0000;
+  --status-warning: #767600;
   --status-info: #336699;
   --status-queued: #808080;
 
@@ -8629,7 +8629,7 @@
 
   --text-primary: #000000;
   --text-secondary: #000000;
-  --text-muted: #808080;
+  --text-muted: #4B4B4B;
   --border-color: #808080;
 
   --radius: 0px;
@@ -8687,8 +8687,8 @@
   --scrollbar-border: 2px outset #C0C0C0;
 
   --status-success: #008000;
-  --status-error: #FF0000;
-  --status-warning: #808000;
+  --status-error: #5B0000;
+  --status-warning: #6A6A00;
   --status-info: #000080;
   --status-queued: #808080;
 
@@ -8735,7 +8735,7 @@
 
   --text-primary: #000000;
   --text-secondary: #1A1A1A;
-  --text-muted: #808080;
+  --text-muted: #565656;
   --border-color: #808080;
 
   --radius: 0px;
@@ -8793,8 +8793,8 @@
   --scrollbar-border: 2px outset #D4D0C8;
 
   --status-success: #008000;
-  --status-error: #CC0000;
-  --status-warning: #808000;
+  --status-error: #770000;
+  --status-warning: #767600;
   --status-info: #0A246A;
   --status-queued: #808080;
 
@@ -8829,7 +8829,7 @@
   --font-sans: "Segoe UI", "Inter Variable", system-ui, sans-serif;
   --font-mono: "Consolas", "JetBrains Mono Variable", monospace;
 
-  --matrix-green: #1D5F7A;
+  --matrix-green: #1B5973;
   --matrix-bright: #3A8AAE;
   --matrix-dim: #0E4460;
   --matrix-glow: rgba(29, 95, 122, 0.2);
@@ -8841,7 +8841,7 @@
 
   --text-primary: #1A1A1A;
   --text-secondary: #444444;
-  --text-muted: #888888;
+  --text-muted: #696969;
   --border-color: #B0C0CC;
 
   --radius: 0.5rem;
@@ -8899,8 +8899,8 @@
   --scrollbar-border: none;
 
   --status-success: #2E9E2E;
-  --status-error: #DD3333;
-  --status-warning: #E0A000;
+  --status-error: #992323;
+  --status-warning: #AD7B00;
   --status-info: #1D5F7A;
   --status-queued: #888888;
 
@@ -8935,7 +8935,7 @@
   --font-sans: "Segoe UI", "Inter Variable", system-ui, sans-serif;
   --font-mono: "Consolas", "JetBrains Mono Variable", monospace;
 
-  --matrix-green: #2E6AA0;
+  --matrix-green: #25557F;
   --matrix-bright: #4580C4;
   --matrix-dim: #1E5088;
   --matrix-glow: rgba(46, 106, 160, 0.2);
@@ -8947,7 +8947,7 @@
 
   --text-primary: #000000;
   --text-secondary: #333333;
-  --text-muted: #808080;
+  --text-muted: #676767;
   --border-color: #C0C0C0;
 
   --radius: 0.5rem;
@@ -9005,8 +9005,8 @@
   --scrollbar-border: none;
 
   --status-success: #2E9E2E;
-  --status-error: #DD3333;
-  --status-warning: #E0A000;
+  --status-error: #982323;
+  --status-warning: #B17F00;
   --status-info: #4580C4;
   --status-queued: #808080;
 
@@ -9016,7 +9016,7 @@
   --card-foreground: 0 0% 0%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 0%;
-  --primary: 212 50% 52%;
+  --primary: 212 46% 48%;
   --primary-foreground: 0 0% 100%;
   --secondary: 0 0% 94%;
   --secondary-foreground: 0 0% 0%;
@@ -9041,7 +9041,7 @@
   --font-sans: "Segoe UI", "Inter Variable", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "Consolas", "JetBrains Mono Variable", monospace;
 
-  --matrix-green: #0078D4;
+  --matrix-green: #005494;
   --matrix-bright: #3399E8;
   --matrix-dim: #005A9E;
   --matrix-glow: rgba(0, 120, 212, 0.2);
@@ -9053,7 +9053,7 @@
 
   --text-primary: #000000;
   --text-secondary: #333333;
-  --text-muted: #888888;
+  --text-muted: #6D6D6D;
   --border-color: #CCCCCC;
 
   --radius: 0.25rem;
@@ -9111,8 +9111,8 @@
   --scrollbar-border: none;
 
   --status-success: #107C10;
-  --status-error: #CC0000;
-  --status-warning: #FFB900;
+  --status-error: #A10000;
+  --status-warning: #BB8800;
   --status-info: #0078D4;
   --status-queued: #888888;
 
@@ -9147,7 +9147,7 @@
   --font-sans: "Segoe UI Variable", "Segoe UI", "Inter Variable", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "Consolas", "JetBrains Mono Variable", monospace;
 
-  --matrix-green: #005FB8;
+  --matrix-green: #0054A2;
   --matrix-bright: #60CDFF;
   --matrix-dim: #003D7A;
   --matrix-glow: rgba(0, 95, 184, 0.2);
@@ -9159,7 +9159,7 @@
 
   --text-primary: #1A1A1A;
   --text-secondary: #3B3B3B;
-  --text-muted: #8A8A8A;
+  --text-muted: #717171;
   --border-color: #E0E0E0;
 
   --radius: 0.5rem;
@@ -9217,7 +9217,7 @@
   --scrollbar-border: none;
 
   --status-success: #0F7B0F;
-  --status-error: #C42B1C;
+  --status-error: #9F2317;
   --status-warning: #9D5D00;
   --status-info: #005FB8;
   --status-queued: #8A8A8A;
@@ -9253,7 +9253,7 @@
   --font-sans: "Charcoal", "Chicago", "Geneva", "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Monaco", "Geneva", "Courier New", monospace;
 
-  --matrix-green: #336699;
+  --matrix-green: #1C3854;
   --matrix-bright: #4488BB;
   --matrix-dim: #224477;
   --matrix-glow: rgba(51, 102, 153, 0.2);
@@ -9265,7 +9265,7 @@
 
   --text-primary: #000000;
   --text-secondary: #222222;
-  --text-muted: #777777;
+  --text-muted: #555555;
   --border-color: #888888;
 
   --radius: 0.375rem;
@@ -9323,8 +9323,8 @@
   --scrollbar-border: 1px solid #888888;
 
   --status-success: #228822;
-  --status-error: #CC2222;
-  --status-warning: #CC8800;
+  --status-error: #681010;
+  --status-warning: #986500;
   --status-info: #336699;
   --status-queued: #777777;
 
@@ -9359,7 +9359,7 @@
   --font-sans: "Lucida Grande", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "Monaco", "Menlo", "Courier New", monospace;
 
-  --matrix-green: #2068C8;
+  --matrix-green: #103769;
   --matrix-bright: #4088E8;
   --matrix-dim: #1050A0;
   --matrix-glow: rgba(32, 104, 200, 0.25);
@@ -9371,7 +9371,7 @@
 
   --text-primary: #000000;
   --text-secondary: #333333;
-  --text-muted: #777777;
+  --text-muted: #545454;
   --border-color: #999999;
 
   --radius: 0.625rem;
@@ -9429,8 +9429,8 @@
   --scrollbar-border: 1px solid #888888;
 
   --status-success: #228822;
-  --status-error: #CC2222;
-  --status-warning: #CC8800;
+  --status-error: #6B1111;
+  --status-warning: #976500;
   --status-info: #2068C8;
   --status-queued: #777777;
 
@@ -9465,7 +9465,7 @@
   --font-sans: "Lucida Grande", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "Monaco", "Menlo", "Courier New", monospace;
 
-  --matrix-green: #3B82F6;
+  --matrix-green: #214888;
   --matrix-bright: #60A5FA;
   --matrix-dim: #2563EB;
   --matrix-glow: rgba(59, 130, 246, 0.25);
@@ -9477,7 +9477,7 @@
 
   --text-primary: #1A1A1A;
   --text-secondary: #444444;
-  --text-muted: #888888;
+  --text-muted: #636363;
   --border-color: #B0B0B0;
 
   --radius: 0.625rem;
@@ -9535,8 +9535,8 @@
   --scrollbar-border: none;
 
   --status-success: #22AA22;
-  --status-error: #DD3333;
-  --status-warning: #DD9900;
+  --status-error: #891F1F;
+  --status-warning: #AD7800;
   --status-info: #3B82F6;
   --status-queued: #888888;
 
@@ -9546,7 +9546,7 @@
   --card-foreground: 0 0% 10%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 10%;
-  --primary: 217 91% 60%;
+  --primary: 217 65% 52%;
   --primary-foreground: 0 0% 100%;
   --secondary: 0 0% 91%;
   --secondary-foreground: 0 0% 10%;
@@ -9571,7 +9571,7 @@
   --font-sans: "Helvetica Neue", "Helvetica", "Inter Variable", system-ui, sans-serif;
   --font-mono: "Menlo", "Monaco", "JetBrains Mono Variable", monospace;
 
-  --matrix-green: #007AFF;
+  --matrix-green: #0051AA;
   --matrix-bright: #3395FF;
   --matrix-dim: #005EC4;
   --matrix-glow: rgba(0, 122, 255, 0.2);
@@ -9583,7 +9583,7 @@
 
   --text-primary: #1D1D1F;
   --text-secondary: #48484A;
-  --text-muted: #8E8E93;
+  --text-muted: #6E6E72;
   --border-color: #D1D1D6;
 
   --radius: 0.5rem;
@@ -9641,8 +9641,8 @@
   --scrollbar-border: none;
 
   --status-success: #34C759;
-  --status-error: #FF3B30;
-  --status-warning: #FF9500;
+  --status-error: #9D251E;
+  --status-warning: #D07A00;
   --status-info: #007AFF;
   --status-queued: #8E8E93;
 
@@ -9652,7 +9652,7 @@
   --card-foreground: 0 0% 11%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 11%;
-  --primary: 211 100% 50%;
+  --primary: 211 100% 46%;
   --primary-foreground: 0 0% 100%;
   --secondary: 0 0% 96%;
   --secondary-foreground: 0 0% 11%;
@@ -9677,7 +9677,7 @@
   --font-sans: "SF Pro Display", "Helvetica Neue", "Inter Variable", system-ui, sans-serif;
   --font-mono: "SF Mono", "Menlo", "JetBrains Mono Variable", monospace;
 
-  --matrix-green: #007AFF;
+  --matrix-green: #95C8FF;
   --matrix-bright: #409CFF;
   --matrix-dim: #0062CC;
   --matrix-glow: rgba(0, 122, 255, 0.25);
@@ -9689,7 +9689,7 @@
 
   --text-primary: #F5F5F7;
   --text-secondary: #C7C7CC;
-  --text-muted: #8E8E93;
+  --text-muted: #929297;
   --border-color: #3D3D3D;
 
   --radius: 0.5rem;
@@ -9747,7 +9747,7 @@
   --scrollbar-border: none;
 
   --status-success: #30D158;
-  --status-error: #FF453A;
+  --status-error: #FFAEA9;
   --status-warning: #FF9F0A;
   --status-info: #0A84FF;
   --status-queued: #8E8E93;
@@ -9758,7 +9758,7 @@
   --card-foreground: 240 5% 96%;
   --popover: 0 0% 12%;
   --popover-foreground: 240 5% 96%;
-  --primary: 211 100% 52%;
+  --primary: 211 92% 47%;
   --primary-foreground: 0 0% 100%;
   --secondary: 0 0% 17%;
   --secondary-foreground: 240 5% 96%;
@@ -9783,7 +9783,7 @@
   --font-sans: "SF Pro Display", "Helvetica Neue", "Inter Variable", system-ui, sans-serif;
   --font-mono: "SF Mono", "Menlo", "JetBrains Mono Variable", monospace;
 
-  --matrix-green: #007AFF;
+  --matrix-green: #0051AA;
   --matrix-bright: #409CFF;
   --matrix-dim: #0062CC;
   --matrix-glow: rgba(0, 122, 255, 0.15);
@@ -9795,7 +9795,7 @@
 
   --text-primary: #1D1D1F;
   --text-secondary: #48484A;
-  --text-muted: #8E8E93;
+  --text-muted: #6E6E72;
   --border-color: #D2D2D7;
 
   --radius: 0.625rem;
@@ -9853,8 +9853,8 @@
   --scrollbar-border: none;
 
   --status-success: #34C759;
-  --status-error: #FF3B30;
-  --status-warning: #FF9500;
+  --status-error: #9D251E;
+  --status-warning: #D57C00;
   --status-info: #007AFF;
   --status-queued: #8E8E93;
 
@@ -9864,7 +9864,7 @@
   --card-foreground: 0 0% 11%;
   --popover: 0 0% 100%;
   --popover-foreground: 0 0% 11%;
-  --primary: 211 100% 50%;
+  --primary: 211 100% 46%;
   --primary-foreground: 0 0% 100%;
   --secondary: 240 4% 96%;
   --secondary-foreground: 0 0% 11%;
@@ -10297,4 +10297,26 @@
   [data-theme="miami"]
 ) .status-bar-inset {
   background-color: #0a0a0a;
+}
+
+/* ============================================================
+   SOLID DESTRUCTIVE BUTTONS
+   The destructive variant tints its background with its own text colour
+   (bg-status-error/20). On these mid-tone themes no shade of --status-error
+   reads on that tint, so the button is solid red with white text instead.
+   ============================================================ */
+[data-theme="irix"] button.bg-status-error\/20 {
+  background-color: #A82828;
+  border-color: #A82828;
+  color: #FFFFFF;
+}
+[data-theme="lisafrank"] button.bg-status-error\/20 {
+  background-color: #C4005A;
+  border-color: #C4005A;
+  color: #FFFFFF;
+}
+[data-theme="nextstep"] button.bg-status-error\/20 {
+  background-color: #AA2222;
+  border-color: #AA2222;
+  color: #FFFFFF;
 }

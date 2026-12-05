@@ -13,20 +13,26 @@ import {
 const css = readFileSync(path.join(__dirname, "../globals.css"), "utf8")
 const themes = parseThemes(css)
 
+// Pairs a theme can't meet through its variables, overridden by a rule at the end of
+// globals.css instead. --status-error tints its own button background, and on these
+// mid-tone themes no shade of it reads on that tint, so their destructive button is solid.
+const STATIC_EXCEPTIONS: Record<string, string[]> = {
+  irix: ["--status-error"],
+  lisafrank: ["--status-error"],
+  nextstep: ["--status-error"],
+}
+
 // Themes whose button colours have not been raised to AA yet. Each theme-fix task
 // removes its themes from this set; it must end empty.
 const PENDING_THEMES = new Set<string>([
-  "aero", "aim", "amber", "angelfire", "aol", "apple2", "aqua", "atari", "barbie", "beos", "bios",
-  "blueprint", "bonzi", "borland", "catppuccin", "cde", "construction", "craigslist", "cyberpunk",
-  "discord", "doom", "dracula", "flash", "forest", "gameboy", "google", "gruvbox", "hackernews",
-  "highcontrast", "hotdog", "ibm3270", "irc", "irix", "kazaa", "lavender", "leopard", "limewire",
-  "lisafrank", "livejournal", "macclassic", "macos9", "macosdark", "macoslight", "miami",
+  "aim", "amber", "angelfire", "aol", "apple2", "atari", "barbie", "bios", "blueprint", "bonzi",
+  "borland", "catppuccin", "construction", "craigslist", "cyberpunk", "discord", "doom", "dracula",
+  "flash", "forest", "gameboy", "google", "gruvbox", "hackernews", "highcontrast", "hotdog",
+  "ibm3270", "irc", "kazaa", "lavender", "limewire", "lisafrank", "livejournal", "miami",
   "minecraft", "monokai", "mspaint", "myspace", "napster", "neopets", "newgrounds", "newspaper",
-  "nextstep", "nightowl", "nord", "ocean", "onedark", "oregon", "outrun", "pipboy", "plan9",
-  "rave", "reddit", "sepia", "solarized-dark", "solarized-light", "spectrum", "spotify", "sunset",
-  "synthwave", "teletext", "tiger", "tron", "ubuntu", "vaporwave", "virtualboy", "vista", "web2",
-  "wikipedia", "win10", "win11", "win2k", "win31", "win7", "win98", "winamp", "winme", "xp", "y2k",
-  "yosemite",
+  "nightowl", "nord", "ocean", "onedark", "oregon", "outrun", "pipboy", "rave", "reddit", "sepia",
+  "solarized-dark", "solarized-light", "spectrum", "spotify", "sunset", "synthwave", "teletext",
+  "tron", "ubuntu", "vaporwave", "virtualboy", "web2", "wikipedia", "winamp", "y2k",
 ])
 
 describe("colour helpers", () => {
@@ -68,6 +74,7 @@ function failuresFor(theme: string): Failure[] {
   const out: Failure[] = []
   const hex = (c: RGBA) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")
   for (const pair of THEME_PAIRS) {
+    if (STATIC_EXCEPTIONS[theme]?.includes(pair.fg)) continue
     const fg = resolveColor(vars[pair.fg] ?? "", vars)
     const base = resolveColor(vars["--bg-void"] ?? "", vars)
     if (!fg || !base) continue
@@ -96,6 +103,11 @@ describe("button colour pairs meet WCAG AA", () => {
       return
     }
     expect(failures).toEqual([])
+  })
+
+  it.each(Object.keys(STATIC_EXCEPTIONS))("%s overrides its destructive button", (theme) => {
+    const rule = new RegExp(`\\[data-theme="${theme}"\\] button\\.bg-status-error\\\\/20[^{]*\\{[^}]*background-color`)
+    expect(css).toMatch(rule)
   })
 
   it("PENDING_THEMES names only real themes", () => {

@@ -86,13 +86,17 @@ export function contrast(a: RGBA, b: RGBA): number {
 
 export type ThemePair = { fg: string; bg: string[]; tint?: { color: string; alpha: number }; min: number }
 
-/** Text/background variable pairs that buttons render with. Translucent backgrounds sit on `--bg-void`. */
+/**
+ * Text/background variable pairs that buttons render with. Translucent backgrounds sit on
+ * `--bg-void`; no button sits on `--bg-void` itself, since the add-forms are on a card.
+ * The nav is `--bg-terminal` at 95%, so `--bg-terminal` stands in for it (`--nav-bg` is unused).
+ */
 export const THEME_PAIRS: ThemePair[] = [
-  { fg: "--text-muted", bg: ["--bg-terminal", "--bg-surface", "--card-bg", "--nav-bg"], min: 4.5 },
-  { fg: "--text-secondary", bg: ["--bg-void", "--bg-terminal", "--bg-surface"], min: 4.5 },
-  { fg: "--text-primary", bg: ["--bg-void", "--bg-terminal"], min: 4.5 },
-  { fg: "--matrix-green", bg: ["--bg-terminal", "--bg-surface"], tint: { color: "--matrix-green", alpha: 0.1 }, min: 4.5 },
-  { fg: "--status-error", bg: ["--bg-terminal", "--bg-surface", "--dialog-bg"], tint: { color: "--status-error", alpha: 0.2 }, min: 4.5 },
+  { fg: "--text-muted", bg: ["--bg-terminal", "--bg-surface", "--card-bg"], min: 4.5 },
+  { fg: "--text-secondary", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated"], min: 4.5 },
+  { fg: "--text-primary", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated"], min: 4.5 },
+  { fg: "--matrix-green", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated"], tint: { color: "--matrix-green", alpha: 0.2 }, min: 4.5 },
+  { fg: "--status-error", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated", "--dialog-bg"], tint: { color: "--status-error", alpha: 0.2 }, min: 4.5 },
   { fg: "--primary-foreground", bg: ["--primary"], min: 4.5 },
   { fg: "--status-warning", bg: ["--card-bg", "--bg-terminal"], min: 3 },
 ]
