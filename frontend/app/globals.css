@@ -561,7 +561,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #BD93F9;
+  --matrix-green: #C9A6FA;
   --matrix-bright: #D4B8FF;
   --matrix-dim: #9B6DFF;
   --matrix-glow: rgba(189, 147, 249, 0.3);
@@ -573,7 +573,7 @@
 
   --text-primary: #F8F8F2;
   --text-secondary: #BFBFBF;
-  --text-muted: #6272A4;
+  --text-muted: #97A2C3;
   --border-color: #44475A;
 
   --radius: 0.5rem;
@@ -631,7 +631,7 @@
   --scrollbar-border: none;
 
   --status-success: #50FA7B;
-  --status-error: #FF5555;
+  --status-error: #FF9797;
   --status-warning: #FFB86C;
   --status-info: #8BE9FD;
   --status-queued: #BD93F9;
@@ -785,7 +785,7 @@
 
   --text-primary: #E0D0FF;
   --text-secondary: #B09FD0;
-  --text-muted: #7A6A9A;
+  --text-muted: #9285AC;
   --border-color: #4A3070;
 
   --radius: 0.5rem;
@@ -843,7 +843,7 @@
   --scrollbar-border: none;
 
   --status-success: #05FFA1;
-  --status-error: #FF5555;
+  --status-error: #FF6969;
   --status-warning: #FFCC00;
   --status-info: #01CDFE;
   --status-queued: #B967FF;
@@ -1055,7 +1055,7 @@
   --scrollbar-border: none;
 
   --status-success: #55FF55;
-  --status-error: #FF5555;
+  --status-error: #FF7979;
   --status-warning: #FFFF55;
   --status-info: #55FFFF;
   --status-queued: #FF55FF;
@@ -1091,7 +1091,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #FE8019;
+  --matrix-green: #FE9640;
   --matrix-bright: #FABD2F;
   --matrix-dim: #D65D0E;
   --matrix-glow: rgba(254, 128, 25, 0.3);
@@ -1103,7 +1103,7 @@
 
   --text-primary: #EBDBB2;
   --text-secondary: #D5C4A1;
-  --text-muted: #928374;
+  --text-muted: #A5988C;
   --border-color: #504945;
 
   --radius: 0.375rem;
@@ -1161,7 +1161,7 @@
   --scrollbar-border: none;
 
   --status-success: #B8BB26;
-  --status-error: #FB4934;
+  --status-error: #FD9487;
   --status-warning: #FABD2F;
   --status-info: #83A598;
   --status-queued: #D3869B;
@@ -1197,7 +1197,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #88C0D0;
+  --matrix-green: #9FCCD9;
   --matrix-bright: #8FBCBB;
   --matrix-dim: #5E81AC;
   --matrix-glow: rgba(136, 192, 208, 0.3);
@@ -1209,7 +1209,7 @@
 
   --text-primary: #ECEFF4;
   --text-secondary: #D8DEE9;
-  --text-muted: #7B88A1;
+  --text-muted: #A8B0C1;
   --border-color: #4C566A;
 
   --radius: 0.5rem;
@@ -1267,7 +1267,7 @@
   --scrollbar-border: none;
 
   --status-success: #A3BE8C;
-  --status-error: #BF616A;
+  --status-error: #E3BBBF;
   --status-warning: #EBCB8B;
   --status-info: #88C0D0;
   --status-queued: #B48EAD;
@@ -1621,7 +1621,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #FF2975;
+  --matrix-green: #FF76A7;
   --matrix-bright: #FF6B9D;
   --matrix-dim: #CC1560;
   --matrix-glow: rgba(255, 41, 117, 0.4);
@@ -1633,7 +1633,7 @@
 
   --text-primary: #F0E0FF;
   --text-secondary: #C8B8E0;
-  --text-muted: #8A7AAA;
+  --text-muted: #998BB5;
   --border-color: #4A3A6A;
 
   --radius: 0.375rem;
@@ -1691,7 +1691,7 @@
   --scrollbar-border: none;
 
   --status-success: #72F1B8;
-  --status-error: #FF5555;
+  --status-error: #FF7C7C;
   --status-warning: #FEDE5D;
   --status-info: #00BBFF;
   --status-queued: #C792EA;
@@ -1702,7 +1702,7 @@
   --card-foreground: 270 60% 94%;
   --popover: 268 35% 14%;
   --popover-foreground: 270 60% 94%;
-  --primary: 340 100% 58%;
+  --primary: 340 75% 51%;
   --primary-foreground: 0 0% 100%;
   --secondary: 268 28% 24%;
   --secondary-foreground: 270 60% 94%;
@@ -1727,7 +1727,7 @@
   --font-sans: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #0F380F;
+  --matrix-green: #0E340E;
   --matrix-bright: #306230;
   --matrix-dim: #0A2A0A;
   --matrix-glow: rgba(15, 56, 15, 0.3);
@@ -1738,8 +1738,8 @@
   --bg-elevated: #9BBC0F;
 
   --text-primary: #0F380F;
-  --text-secondary: #1F4820;
-  --text-muted: #306230;
+  --text-secondary: #1A3D1B;
+  --text-muted: #1D3C1D;
   --border-color: #6A8A0A;
 
   --radius: 0px;
@@ -1797,7 +1797,7 @@
   --scrollbar-border: 1px solid #0F380F;
 
   --status-success: #0F380F;
-  --status-error: #0F380F;
+  --status-error: #0E340E;
   --status-warning: #306230;
   --status-info: #0F380F;
   --status-queued: #306230;
@@ -1845,7 +1845,7 @@
 
   --text-primary: #1AFF80;
   --text-secondary: #15CC66;
-  --text-muted: #0D7A3D;
+  --text-muted: #3D9564;
   --border-color: #1A4D2E;
 
   --radius: 0px;
@@ -1951,7 +1951,7 @@
 
   --text-primary: #D0F4FF;
   --text-secondary: #8DD8EE;
-  --text-muted: #4A8899;
+  --text-muted: #4F8C9C;
   --border-color: #1A3844;
 
   --radius: 0.25rem;
@@ -2045,7 +2045,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #268BD2;
+  --matrix-green: #76B6E3;
   --matrix-bright: #2AA198;
   --matrix-dim: #6C71C4;
   --matrix-glow: rgba(38, 139, 210, 0.3);
@@ -2057,7 +2057,7 @@
 
   --text-primary: #FDF6E3;
   --text-secondary: #EEE8D5;
-  --text-muted: #839496;
+  --text-muted: #8D9D9E;
   --border-color: #2A5564;
 
   --radius: 0.375rem;
@@ -2115,7 +2115,7 @@
   --scrollbar-border: none;
 
   --status-success: #859900;
-  --status-error: #DC322F;
+  --status-error: #EC908F;
   --status-warning: #B58900;
   --status-info: #268BD2;
   --status-queued: #6C71C4;
@@ -2126,7 +2126,7 @@
   --card-foreground: 44 87% 94%;
   --popover: 192 100% 11%;
   --popover-foreground: 44 87% 94%;
-  --primary: 205 69% 49%;
+  --primary: 205 69% 41%;
   --primary-foreground: 44 87% 94%;
   --secondary: 194 50% 20%;
   --secondary-foreground: 44 87% 94%;
@@ -2269,7 +2269,7 @@
 
   --text-primary: #F8F8F2;
   --text-secondary: #CFCFC2;
-  --text-muted: #75715E;
+  --text-muted: #9D9A8D;
   --border-color: #49483E;
 
   --radius: 0.375rem;
@@ -2327,7 +2327,7 @@
   --scrollbar-border: none;
 
   --status-success: #A6E22E;
-  --status-error: #F92672;
+  --status-error: #FC8CB4;
   --status-warning: #E6DB74;
   --status-info: #66D9EF;
   --status-queued: #AE81FF;
@@ -2375,7 +2375,7 @@
 
   --text-primary: #CDD6F4;
   --text-secondary: #BAC2DE;
-  --text-muted: #6C7086;
+  --text-muted: #9194A4;
   --border-color: #45475A;
 
   --radius: 0.625rem;
@@ -2469,7 +2469,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #61AFEF;
+  --matrix-green: #7FBEF2;
   --matrix-bright: #8CC8FF;
   --matrix-dim: #4A90D0;
   --matrix-glow: rgba(97, 175, 239, 0.3);
@@ -2480,8 +2480,8 @@
   --bg-elevated: #353B45;
 
   --text-primary: #ABB2BF;
-  --text-secondary: #9DA5B4;
-  --text-muted: #636D83;
+  --text-secondary: #9EA6B5;
+  --text-muted: #939AA9;
   --border-color: #3E4451;
 
   --radius: 0.375rem;
@@ -2539,7 +2539,7 @@
   --scrollbar-border: none;
 
   --status-success: #98C379;
-  --status-error: #E06C75;
+  --status-error: #ECA4A9;
   --status-warning: #E5C07B;
   --status-info: #61AFEF;
   --status-queued: #C678DD;
@@ -3329,7 +3329,7 @@
 
   --text-primary: #00FF00;
   --text-secondary: #CCCCCC;
-  --text-muted: #888888;
+  --text-muted: #929292;
   --border-color: #444444;
 
   --radius: 0.125rem;
@@ -3387,7 +3387,7 @@
   --scrollbar-border: 1px solid #555555;
 
   --status-success: #00FF00;
-  --status-error: #FF4444;
+  --status-error: #FF8484;
   --status-warning: #FFCC00;
   --status-info: #4488FF;
   --status-queued: #AA66FF;
@@ -3435,7 +3435,7 @@
 
   --text-primary: #000000;
   --text-secondary: #0000CC;
-  --text-muted: #808080;
+  --text-muted: #6C6C6C;
   --border-color: #808080;
 
   --radius: 0px;
@@ -3493,7 +3493,7 @@
   --scrollbar-border: 2px outset #D4D0C8;
 
   --status-success: #009900;
-  --status-error: #CC0000;
+  --status-error: #870000;
   --status-warning: #CC6600;
   --status-info: #0000CC;
   --status-queued: #660099;
@@ -3529,7 +3529,7 @@
   --font-sans: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #FF0000;
+  --matrix-green: #FF3838;
   --matrix-bright: #FF4444;
   --matrix-dim: #CC0000;
   --matrix-glow: rgba(255, 0, 0, 0.4);
@@ -3540,8 +3540,8 @@
   --bg-elevated: #260000;
 
   --text-primary: #FF0000;
-  --text-secondary: #CC0000;
-  --text-muted: #800000;
+  --text-secondary: #DB4A4A;
+  --text-muted: #B26363;
   --border-color: #4D0000;
 
   --radius: 0px;
@@ -3635,7 +3635,7 @@
   --font-sans: "Arial Black", "Arial", "Helvetica Neue", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #E87000;
+  --matrix-green: #F4BC87;
   --matrix-bright: #FFA040;
   --matrix-dim: #B85800;
   --matrix-glow: rgba(232, 112, 0, 0.25);
@@ -3646,8 +3646,8 @@
   --bg-elevated: #6A4430;
 
   --text-primary: #F0D8B0;
-  --text-secondary: #D4B888;
-  --text-muted: #A08060;
+  --text-secondary: #D6BC8E;
+  --text-muted: #C0AB96;
   --border-color: #7A5438;
 
   --radius: 0.25rem;
@@ -3705,7 +3705,7 @@
   --scrollbar-border: 1px solid #5A3A22;
 
   --status-success: #4CAF50;
-  --status-error: #FF6644;
+  --status-error: #FFB4A3;
   --status-warning: #FFA040;
   --status-info: #E87000;
   --status-queued: #A08060;
@@ -3717,7 +3717,7 @@
   --popover: 24 46% 19%;
   --popover-foreground: 34 55% 82%;
   --primary: 27 100% 45%;
-  --primary-foreground: 24 45% 16%;
+  --primary-foreground: 24 46% 14%;
   --secondary: 24 36% 25%;
   --secondary-foreground: 34 55% 82%;
   --muted: 24 30% 22%;
@@ -3753,7 +3753,7 @@
 
   --text-primary: #FFFFFF;
   --text-secondary: #AAAAAA;
-  --text-muted: #555555;
+  --text-muted: #999999;
   --border-color: #444488;
 
   --radius: 0px;
@@ -3811,7 +3811,7 @@
   --scrollbar-border: none;
 
   --status-success: #55FF55;
-  --status-error: #FF5555;
+  --status-error: #FF7979;
   --status-warning: #FFFF55;
   --status-info: #FFFFFF;
   --status-queued: #555555;
@@ -4389,7 +4389,7 @@
 
   --text-primary: #FFFFFF;
   --text-secondary: #CCE0FF;
-  --text-muted: #6699CC;
+  --text-muted: #8CB3D9;
   --border-color: #336699;
 
   --radius: 0px;
@@ -4447,7 +4447,7 @@
   --scrollbar-border: none;
 
   --status-success: #66FF66;
-  --status-error: #FF6666;
+  --status-error: #FF9F9F;
   --status-warning: #FFCC44;
   --status-info: #FFFFFF;
   --status-queued: #6699CC;
@@ -4601,7 +4601,7 @@
 
   --text-primary: #FFB800;
   --text-secondary: #E0A000;
-  --text-muted: #8A6800;
+  --text-muted: #987A1F;
   --border-color: #5A4400;
 
   --radius: 0px;
@@ -4707,7 +4707,7 @@
 
   --text-primary: #33FF33;
   --text-secondary: #22CC22;
-  --text-muted: #118811;
+  --text-muted: #4DA64D;
   --border-color: #226622;
 
   --radius: 0px;
@@ -4871,7 +4871,7 @@
   --scrollbar-border: 1px solid #D7D700;
 
   --status-success: #00D700;
-  --status-error: #D70000;
+  --status-error: #E65E5E;
   --status-warning: #D7D700;
   --status-info: #00D7D7;
   --status-queued: #D700D7;
@@ -4919,7 +4919,7 @@
 
   --text-primary: #00CC66;
   --text-secondary: #00AA55;
-  --text-muted: #006633;
+  --text-muted: #428E68;
   --border-color: #004422;
 
   --radius: 0px;
@@ -5555,7 +5555,7 @@
 
   --text-primary: #FFFFFF;
   --text-secondary: #B3B3B3;
-  --text-muted: #6A6A6A;
+  --text-muted: #858585;
   --border-color: #333333;
 
   --radius: 0.5rem;
@@ -5613,7 +5613,7 @@
   --scrollbar-border: none;
 
   --status-success: #1DB954;
-  --status-error: #E63C3C;
+  --status-error: #F29898;
   --status-warning: #F59B23;
   --status-info: #509BF5;
   --status-queued: #6A6A6A;
@@ -5649,7 +5649,7 @@
   --font-sans: "Inter Variable", "Inter", "Helvetica Neue", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #7289DA;
+  --matrix-green: #AAB8E9;
   --matrix-bright: #8EA1E1;
   --matrix-dim: #5865F2;
   --matrix-glow: rgba(114, 137, 218, 0.3);
@@ -5661,7 +5661,7 @@
 
   --text-primary: #F2F3F5;
   --text-secondary: #DBDEE1;
-  --text-muted: #949BA4;
+  --text-muted: #969DA6;
   --border-color: #3F4147;
 
   --radius: 0.5rem;
@@ -5719,7 +5719,7 @@
   --scrollbar-border: none;
 
   --status-success: #23A55A;
-  --status-error: #ED4245;
+  --status-error: #F8B2B3;
   --status-warning: #FEE75C;
   --status-info: #5865F2;
   --status-queued: #949BA4;
@@ -5730,7 +5730,7 @@
   --card-foreground: 210 11% 95%;
   --popover: 228 6% 18%;
   --popover-foreground: 210 11% 95%;
-  --primary: 235 86% 65%;
+  --primary: 235 84% 64%;
   --primary-foreground: 0 0% 100%;
   --secondary: 228 6% 24%;
   --secondary-foreground: 210 11% 95%;
@@ -5767,7 +5767,7 @@
 
   --text-primary: #FFE0CC;
   --text-secondary: #DDB8A0;
-  --text-muted: #8A6878;
+  --text-muted: #9D808E;
   --border-color: #4A2860;
 
   --radius: 0.375rem;
@@ -5825,7 +5825,7 @@
   --scrollbar-border: none;
 
   --status-success: #72F1B8;
-  --status-error: #FF5555;
+  --status-error: #FF6161;
   --status-warning: #FF9248;
   --status-info: #FF6C11;
   --status-queued: #8A6878;
@@ -5836,7 +5836,7 @@
   --card-foreground: 24 100% 90%;
   --popover: 268 44% 13%;
   --popover-foreground: 24 100% 90%;
-  --primary: 24 100% 40%;
+  --primary: 24 100% 39%;
   --primary-foreground: 0 0% 100%;
   --secondary: 275 38% 20%;
   --secondary-foreground: 24 100% 90%;
@@ -5931,7 +5931,7 @@
   --scrollbar-border: none;
 
   --status-success: #FCE500;
-  --status-error: #FF003C;
+  --status-error: #FF4A75;
   --status-warning: #FFEF44;
   --status-info: #E0CC00;
   --status-queued: #888844;
@@ -6073,7 +6073,7 @@
   --font-sans: "Inter Variable", "Inter", "Ubuntu", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Ubuntu Mono", monospace;
 
-  --matrix-green: #E95420;
+  --matrix-green: #EE7B53;
   --matrix-bright: #F07746;
   --matrix-dim: #C34113;
   --matrix-glow: rgba(233, 84, 32, 0.3);
@@ -6143,7 +6143,7 @@
   --scrollbar-border: none;
 
   --status-success: #4CAF50;
-  --status-error: #FF5555;
+  --status-error: #FF6D6D;
   --status-warning: #FFB347;
   --status-info: #58A6FF;
   --status-queued: #A888A0;
@@ -6154,7 +6154,7 @@
   --card-foreground: 0 0% 100%;
   --popover: 320 65% 12%;
   --popover-foreground: 0 0% 100%;
-  --primary: 17 82% 52%;
+  --primary: 17 76% 45%;
   --primary-foreground: 0 0% 100%;
   --secondary: 320 30% 22%;
   --secondary-foreground: 0 0% 100%;
@@ -6297,7 +6297,7 @@
 
   --text-primary: #CCCCCC;
   --text-secondary: #999999;
-  --text-muted: #666666;
+  --text-muted: #808080;
   --border-color: #333333;
 
   --radius: 0.125rem;
@@ -6603,7 +6603,7 @@
   --font-sans: "Verdana", "Arial", "Helvetica Neue", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #FF7F00;
+  --matrix-green: #FFA54D;
   --matrix-bright: #FFA040;
   --matrix-dim: #CC6600;
   --matrix-glow: rgba(255, 127, 0, 0.3);
@@ -6615,7 +6615,7 @@
 
   --text-primary: #FFFFFF;
   --text-secondary: #CCCCCC;
-  --text-muted: #888888;
+  --text-muted: #A3A3A3;
   --border-color: #505050;
 
   --radius: 0.25rem;
@@ -6673,7 +6673,7 @@
   --scrollbar-border: none;
 
   --status-success: #44CC44;
-  --status-error: #FF4444;
+  --status-error: #FFA0A0;
   --status-warning: #FF7F00;
   --status-info: #4488FF;
   --status-queued: #888888;
@@ -6684,7 +6684,7 @@
   --card-foreground: 0 0% 100%;
   --popover: 0 0% 18%;
   --popover-foreground: 0 0% 100%;
-  --primary: 30 100% 37%;
+  --primary: 30 100% 36%;
   --primary-foreground: 0 0% 100%;
   --secondary: 0 0% 26%;
   --secondary-foreground: 0 0% 100%;
@@ -7097,7 +7097,7 @@
   --scrollbar-border: none;
 
   --status-success: #39FF14;
-  --status-error: #FF0044;
+  --status-error: #FF215C;
   --status-warning: #FF6700;
   --status-info: #00F0FF;
   --status-queued: #8800FF;
@@ -7769,7 +7769,7 @@
   --font-sans: "Impact", "Arial Black", "Helvetica Neue", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #CC3333;
+  --matrix-green: #DF7E7E;
   --matrix-bright: #FF4444;
   --matrix-dim: #992222;
   --matrix-glow: rgba(204, 51, 51, 0.3);
@@ -7781,7 +7781,7 @@
 
   --text-primary: #E0C0B0;
   --text-secondary: #C0A090;
-  --text-muted: #806050;
+  --text-muted: #9C8377;
   --border-color: #4A2828;
 
   --radius: 0px;
@@ -7839,7 +7839,7 @@
   --scrollbar-border: none;
 
   --status-success: #44AA44;
-  --status-error: #FF4444;
+  --status-error: #FF6464;
   --status-warning: #FFCC00;
   --status-info: #CC3333;
   --status-queued: #806050;
@@ -7981,7 +7981,7 @@
   --font-sans: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #33AA33;
+  --matrix-green: #5EBC5E;
   --matrix-bright: #55CC55;
   --matrix-dim: #228822;
   --matrix-glow: rgba(51, 170, 51, 0.3);
@@ -7991,9 +7991,9 @@
   --bg-surface: #003600;
   --bg-elevated: #004400;
 
-  --text-primary: #33AA33;
-  --text-secondary: #228822;
-  --text-muted: #116611;
+  --text-primary: #58B958;
+  --text-secondary: #72B372;
+  --text-muted: #6EA26E;
   --border-color: #226622;
 
   --radius: 0px;
@@ -8051,7 +8051,7 @@
   --scrollbar-border: none;
 
   --status-success: #33AA33;
-  --status-error: #FF6B6B;
+  --status-error: #FF6F6F;
   --status-warning: #55CC55;
   --status-info: #228822;
   --status-queued: #116611;
@@ -8087,7 +8087,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #E06030;
+  --matrix-green: #EB9676;
   --matrix-bright: #F08050;
   --matrix-dim: #C04820;
   --matrix-glow: rgba(224, 96, 48, 0.2);
@@ -8099,7 +8099,7 @@
 
   --text-primary: #F0D8C8;
   --text-secondary: #D4B8A0;
-  --text-muted: #9A7A68;
+  --text-muted: #AB9182;
   --border-color: #5A3E30;
 
   --radius: 0.5rem;
@@ -8157,7 +8157,7 @@
   --scrollbar-border: none;
 
   --status-success: #88AA44;
-  --status-error: #DD4444;
+  --status-error: #EB9393;
   --status-warning: #E0A040;
   --status-info: #E06030;
   --status-queued: #9A7A68;
@@ -8168,7 +8168,7 @@
   --card-foreground: 20 50% 87%;
   --popover: 14 36% 14%;
   --popover-foreground: 20 50% 87%;
-  --primary: 16 74% 53%;
+  --primary: 16 66% 46%;
   --primary-foreground: 0 0% 100%;
   --secondary: 14 30% 22%;
   --secondary-foreground: 20 50% 87%;
@@ -8193,7 +8193,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #20B2AA;
+  --matrix-green: #24B4AC;
   --matrix-bright: #40D0C8;
   --matrix-dim: #108888;
   --matrix-glow: rgba(32, 178, 170, 0.3);
@@ -8205,7 +8205,7 @@
 
   --text-primary: #D0E8F0;
   --text-secondary: #A0C8D8;
-  --text-muted: #608898;
+  --text-muted: #7195A3;
   --border-color: #264060;
 
   --radius: 0.5rem;
@@ -8263,7 +8263,7 @@
   --scrollbar-border: none;
 
   --status-success: #20B2AA;
-  --status-error: #FF6B6B;
+  --status-error: #FF6E6E;
   --status-warning: #F0C040;
   --status-info: #40A0E0;
   --status-queued: #608898;
@@ -8299,7 +8299,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #4A9A4A;
+  --matrix-green: #84BA84;
   --matrix-bright: #6AB86A;
   --matrix-dim: #337A33;
   --matrix-glow: rgba(74, 154, 74, 0.25);
@@ -8311,7 +8311,7 @@
 
   --text-primary: #D0E0C8;
   --text-secondary: #A8C0A0;
-  --text-muted: #6A8A60;
+  --text-muted: #859F7D;
   --border-color: #3A5034;
 
   --radius: 0.375rem;
@@ -8369,7 +8369,7 @@
   --scrollbar-border: none;
 
   --status-success: #4A9A4A;
-  --status-error: #E06040;
+  --status-error: #EB9681;
   --status-warning: #D0A030;
   --status-info: #5090C0;
   --status-queued: #6A8A60;
@@ -8380,7 +8380,7 @@
   --card-foreground: 110 20% 83%;
   --popover: 110 22% 13%;
   --popover-foreground: 110 20% 83%;
-  --primary: 120 35% 45%;
+  --primary: 120 35% 38%;
   --primary-foreground: 0 0% 100%;
   --secondary: 118 16% 22%;
   --secondary-foreground: 110 20% 83%;
@@ -8523,7 +8523,7 @@
 
   --text-primary: #D6DEEB;
   --text-secondary: #89a4bb;
-  --text-muted: #5f7e97;
+  --text-muted: #748FA5;
   --border-color: #122d42;
 
   --radius: 0.375rem;
@@ -8581,7 +8581,7 @@
   --scrollbar-border: none;
 
   --status-success: #22da6e;
-  --status-error: #EF5350;
+  --status-error: #F16462;
   --status-warning: #FFCB8B;
   --status-info: #82AAFF;
   --status-queued: #C792EA;

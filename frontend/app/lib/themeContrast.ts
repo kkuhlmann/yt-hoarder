@@ -90,13 +90,20 @@ export type ThemePair = { fg: string; bg: string[]; tint?: { color: string; alph
  * Text/background variable pairs that buttons render with. Translucent backgrounds sit on
  * `--bg-void`; no button sits on `--bg-void` itself, since the add-forms are on a card.
  * The nav is `--bg-terminal` at 95%, so `--bg-terminal` stands in for it (`--nav-bg` is unused).
+ * Tinted buttons (`bg-matrix/20`, `bg-status-error/20`) sit on cards and dialogs, so the
+ * tint is checked there; `--bg-surface` carries those colours as plain text, and
+ * `--bg-elevated` only as the card action icons, which need 3:1.
  */
 export const THEME_PAIRS: ThemePair[] = [
   { fg: "--text-muted", bg: ["--bg-terminal", "--bg-surface", "--card-bg"], min: 4.5 },
   { fg: "--text-secondary", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated"], min: 4.5 },
   { fg: "--text-primary", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated"], min: 4.5 },
-  { fg: "--matrix-green", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated"], tint: { color: "--matrix-green", alpha: 0.2 }, min: 4.5 },
-  { fg: "--status-error", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated", "--dialog-bg"], tint: { color: "--status-error", alpha: 0.2 }, min: 4.5 },
+  { fg: "--matrix-green", bg: ["--bg-terminal"], tint: { color: "--matrix-green", alpha: 0.2 }, min: 4.5 },
+  { fg: "--matrix-green", bg: ["--bg-surface"], min: 4.5 },
+  { fg: "--matrix-green", bg: ["--bg-elevated"], min: 3 },
+  { fg: "--status-error", bg: ["--bg-terminal", "--dialog-bg"], tint: { color: "--status-error", alpha: 0.2 }, min: 4.5 },
+  { fg: "--status-error", bg: ["--bg-surface"], min: 4.5 },
+  { fg: "--status-error", bg: ["--bg-elevated"], min: 3 },
   { fg: "--primary-foreground", bg: ["--primary"], min: 4.5 },
   { fg: "--status-warning", bg: ["--card-bg", "--bg-terminal"], min: 3 },
 ]

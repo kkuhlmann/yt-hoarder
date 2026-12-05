@@ -26,11 +26,6 @@ const STATIC_EXCEPTIONS: Record<string, string[]> = {
 // Themes whose button colours have not been raised to AA yet. Each theme-fix task
 // removes its themes from this set; it must end empty.
 const PENDING_THEMES = new Set<string>([
-  "amber", "apple2", "atari", "bios", "blueprint", "borland", "catppuccin", "cyberpunk", "discord",
-  "doom", "dracula", "flash", "forest", "gameboy", "gruvbox", "highcontrast", "ibm3270", "irc",
-  "monokai", "newgrounds", "nightowl", "nord", "ocean", "onedark", "oregon", "outrun", "pipboy",
-  "rave", "solarized-dark", "spectrum", "spotify", "sunset", "synthwave", "teletext", "tron",
-  "ubuntu", "vaporwave", "virtualboy", "winamp",
 ])
 
 describe("colour helpers", () => {
