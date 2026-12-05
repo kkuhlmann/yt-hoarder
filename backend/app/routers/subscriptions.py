@@ -12,7 +12,7 @@ from dependencies import (
     get_required_user_id,
 )
 from logger import logger
-from models import MediaType, Subscription
+from models import AudioQuality, DownloadQuality, MediaType, Subscription
 from orchestrator import ADD_SUBSCRIPTION_JOB, SUBSCRIPTION_CHECK_JOB, JobSpec, orch
 from repositories import settings as settings_repo
 from repositories import sharing as sharing_repo
@@ -23,6 +23,8 @@ from schemas import SubscriptionDTO, apply_transcript_only_defaults
 from serializers import serialize_subscription
 
 router = APIRouter()
+
+_QUALITY_FIELDS = {'download_quality': DownloadQuality, 'audio_quality': AudioQuality}
 
 
 @router.get(
@@ -165,6 +167,16 @@ async def update_subscription(
             sa_repo.check_subscription_owner_or_raise, user_id, is_admin=request.state.is_admin
         ),
     )
+    for field, quality in _QUALITY_FIELDS.items():
+        if field in update_info:
+            try:
+                update_info[field] = quality(update_info[field])
+            except ValueError as e:
+                allowed = ', '.join(q.value for q in quality)
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f'{field} must be one of: {allowed}',
+                ) from e
 
     try:
         updated_record = await sub_repo.update_subscription(id, update_info)
