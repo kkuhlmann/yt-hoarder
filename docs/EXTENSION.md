@@ -7,8 +7,8 @@ along they are. One extension covers Chrome and Firefox. It signs in with a **br
 which can add downloads and subscriptions and read the progress of your tasks, and nothing else.
 
 **Requirements:**
-- YT-Hoarder **0.3.0** or later on the server, the first version that accepts extension tokens. An
-  older server makes the connection test say so.
+- YT-Hoarder **0.4.0** or later on the server. 0.3.0 accepts extension tokens but not Stream only,
+  so the extension refuses it. An older server makes the connection test say so.
 - Chrome, Edge, Brave or another Chromium browser.
 - Or **Firefox 140** or later (142 on Android).
 
@@ -147,8 +147,10 @@ extension, the web app or a subscription.
   - your account is blocked.
 
   Check its status under **Access Tokens**, and create a new one if needed.
-- **"…doesn't accept browser-extension tokens. Update it to 0.3.0 or later."** The server predates
+- **"…doesn't accept browser-extension tokens. Update it to 0.4.0 or later."** The server predates
   extension tokens. Update it.
+- **"…is too old for this version of the extension. Update it to 0.4.0 or later."** The server
+  accepts extension tokens but not everything the extension can send, such as Stream only. Update it.
 - **"The server didn't answer like YT-Hoarder."** Usually a sign-in proxy in front of the app, such
   as Authelia, Authentik or basic auth, answering instead of YT-Hoarder. The proxy has to let these
   paths through to the app, since the token authenticates them:

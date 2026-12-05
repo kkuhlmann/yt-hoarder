@@ -34,7 +34,7 @@ const IDENTITY = {
   token_name: "laptop",
   token_prefix: "ytdlh_SuperS",
   expires_at: null,
-  app_version: "0.3.0",
+  app_version: "0.4.0",
 }
 
 function setup(
@@ -104,7 +104,7 @@ describe("testConnection", () => {
     )
     expect(await handle({ type: "testConnection" })).toEqual({
       tone: "success",
-      message: 'Connected as kim · token "laptop" · server v0.3.0',
+      message: 'Connected as kim · token "laptop" · server v0.4.0',
     })
     expect(area.data.get("apiBase")).toBe(API)
   })

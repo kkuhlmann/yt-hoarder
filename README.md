@@ -133,7 +133,7 @@ One extension covers Chrome and Firefox. It signs in with a **browser-extension 
 created from the account menu → **Access Tokens**. That token can add downloads and subscriptions
 and show their progress in the popup, but it can't read your library or open your transcripts, and
 the only thing it can replace is a video you download again with Overwrite. It needs
-YT-Hoarder 0.3.0 or later. Installing and setting it up are covered in
+YT-Hoarder 0.4.0 or later. Installing and setting it up are covered in
 [`docs/EXTENSION.md`](docs/EXTENSION.md).
 
 ## Installation

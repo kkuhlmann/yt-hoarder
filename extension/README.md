@@ -5,7 +5,7 @@ download or a subscription, and lists the progress of your tasks in the popup. O
 setting it up as a user is covered in [`docs/EXTENSION.md`](../docs/EXTENSION.md); this file is for
 working on it.
 
-Requires a YT-Hoarder server 0.3.0 or later, which introduced browser-extension tokens.
+Requires a YT-Hoarder server 0.4.0 or later, the first that accepts Stream only.
 
 ## Develop
 
