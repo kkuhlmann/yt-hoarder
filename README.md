@@ -77,14 +77,14 @@ Everything runs on your own hardware under Docker, with no external accounts and
 
 ## On mobile
 
-The same interface on a phone: browse your library, search what was said, jump straight to that
-moment with the transcript following along, and keep a playlist going in the player docked at the
-bottom. Media can also be saved to the phone and played with no connection; see
+The same interface on a phone: browse your library as a list or a grid with the player docked at
+the bottom, search what was said, and jump straight to that moment with the transcript following
+along. Media can also be saved to the phone and played with no connection; see
 [Offline mode](#offline-mode).
 
 <div align="center">
 
-<img src="docs/images/mobile.png" alt="Four phone screens: the library grid, a transcript search, a video opened at the matching moment with its transcript, and a playlist with the player docked at the bottom" width="100%" />
+<img src="docs/images/mobile.png" alt="Four phone screens: the library in list and grid layouts with the player docked at the bottom, a transcript search, and a video opened at the matching moment with its transcript" width="100%" />
 
 </div>
 
