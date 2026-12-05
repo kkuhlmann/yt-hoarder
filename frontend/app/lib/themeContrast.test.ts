@@ -1,0 +1,104 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import { describe, expect, it } from "vitest"
+import {
+  composite,
+  contrast,
+  parseThemes,
+  resolveColor,
+  THEME_PAIRS,
+  type RGBA,
+} from "./themeContrast"
+
+const css = readFileSync(path.join(__dirname, "../globals.css"), "utf8")
+const themes = parseThemes(css)
+
+// Themes whose button colours have not been raised to AA yet. Each theme-fix task
+// removes its themes from this set; it must end empty.
+const PENDING_THEMES = new Set<string>([
+  "aero", "aim", "amber", "angelfire", "aol", "apple2", "aqua", "atari", "barbie", "beos", "bios",
+  "blueprint", "bonzi", "borland", "catppuccin", "cde", "construction", "craigslist", "cyberpunk",
+  "discord", "doom", "dracula", "flash", "forest", "gameboy", "google", "gruvbox", "hackernews",
+  "highcontrast", "hotdog", "ibm3270", "irc", "irix", "kazaa", "lavender", "leopard", "limewire",
+  "lisafrank", "livejournal", "macclassic", "macos9", "macosdark", "macoslight", "miami",
+  "minecraft", "monokai", "mspaint", "myspace", "napster", "neopets", "newgrounds", "newspaper",
+  "nextstep", "nightowl", "nord", "ocean", "onedark", "oregon", "outrun", "pipboy", "plan9",
+  "rave", "reddit", "sepia", "solarized-dark", "solarized-light", "spectrum", "spotify", "sunset",
+  "synthwave", "teletext", "tiger", "tron", "ubuntu", "vaporwave", "virtualboy", "vista", "web2",
+  "wikipedia", "win10", "win11", "win2k", "win31", "win7", "win98", "winamp", "winme", "xp", "y2k",
+  "yosemite",
+])
+
+describe("colour helpers", () => {
+  it("measures WCAG contrast", () => {
+    expect(contrast([0, 0, 0, 1], [255, 255, 255, 1])).toBeCloseTo(21, 2)
+    expect(contrast([12, 34, 56, 1], [12, 34, 56, 1])).toBe(1)
+  })
+
+  it("resolves the colour syntaxes the themes use", () => {
+    expect(resolveColor("#0f0", {})).toEqual([0, 255, 0, 1])
+    expect(resolveColor("#00FF41", {})).toEqual([0, 255, 65, 1])
+    expect(resolveColor("#00000080", {})?.[3]).toBeCloseTo(0.5, 2)
+    expect(resolveColor("rgba(0, 255, 65, 0.4)", {})).toEqual([0, 255, 65, 0.4])
+    expect(resolveColor("142 100% 50%", {})).toEqual([0, 255, 94, 1])
+    expect(resolveColor("teal", {})).toEqual([0, 128, 128, 1])
+    expect(resolveColor("var(--a)", { "--a": "#fff" })).toEqual([255, 255, 255, 1])
+    expect(resolveColor("linear-gradient(180deg, #fff 0%, #000 100%)", {})).toBeNull()
+  })
+
+  it("composites a translucent colour over an opaque one", () => {
+    const out = composite([255, 255, 255, 0.5], [0, 0, 0, 1])
+    expect(out.map(Math.round)).toEqual([128, 128, 128, 1])
+  })
+})
+
+describe("theme parsing", () => {
+  it("finds every theme block", () => {
+    const ids = Object.keys(themes)
+    expect(ids).toHaveLength(92)
+    expect(ids).toEqual(expect.arrayContaining(["matrix", "win98", "ocean", "solarized-light"]))
+    expect(themes.win98["--bg-void"]).toBe("#008080")
+  })
+})
+
+type Failure = { fg: string; bg: string; ratio: number; min: number; colours: [string, string] }
+
+function failuresFor(theme: string): Failure[] {
+  const vars = themes[theme]
+  const out: Failure[] = []
+  const hex = (c: RGBA) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")
+  for (const pair of THEME_PAIRS) {
+    const fg = resolveColor(vars[pair.fg] ?? "", vars)
+    const base = resolveColor(vars["--bg-void"] ?? "", vars)
+    if (!fg || !base) continue
+    for (const bgVar of pair.bg) {
+      const raw = resolveColor(vars[bgVar] ?? "", vars)
+      if (!raw) continue
+      let bg = composite(raw, composite(base, [255, 255, 255, 1]))
+      if (pair.tint) {
+        const tint = resolveColor(vars[pair.tint.color] ?? "", vars)
+        if (tint) bg = composite([tint[0], tint[1], tint[2], pair.tint.alpha], bg)
+      }
+      const ratio = contrast(composite(fg, bg), bg)
+      if (ratio < pair.min) {
+        out.push({ fg: pair.fg, bg: bgVar, ratio: Math.round(ratio * 100) / 100, min: pair.min, colours: [hex(fg), hex(bg)] })
+      }
+    }
+  }
+  return out
+}
+
+describe("button colour pairs meet WCAG AA", () => {
+  it.each(Object.keys(themes))("%s", (theme) => {
+    const failures = failuresFor(theme)
+    if (PENDING_THEMES.has(theme)) {
+      expect(failures.length, `${theme} now passes: remove it from PENDING_THEMES`).toBeGreaterThan(0)
+      return
+    }
+    expect(failures).toEqual([])
+  })
+
+  it("PENDING_THEMES names only real themes", () => {
+    for (const t of PENDING_THEMES) expect(Object.keys(themes)).toContain(t)
+  })
+})
