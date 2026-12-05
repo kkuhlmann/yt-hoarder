@@ -23,11 +23,6 @@ const STATIC_EXCEPTIONS: Record<string, string[]> = {
   nextstep: ["--status-error"],
 }
 
-// Themes whose button colours have not been raised to AA yet. Each theme-fix task
-// removes its themes from this set; it must end empty.
-const PENDING_THEMES = new Set<string>([
-])
-
 describe("colour helpers", () => {
   it("measures WCAG contrast", () => {
     expect(contrast([0, 0, 0, 1], [255, 255, 255, 1])).toBeCloseTo(21, 2)
@@ -100,20 +95,11 @@ describe("geocities defaults", () => {
 
 describe("button colour pairs meet WCAG AA", () => {
   it.each(Object.keys(themes))("%s", (theme) => {
-    const failures = failuresFor(theme)
-    if (PENDING_THEMES.has(theme)) {
-      expect(failures.length, `${theme} now passes: remove it from PENDING_THEMES`).toBeGreaterThan(0)
-      return
-    }
-    expect(failures).toEqual([])
+    expect(failuresFor(theme)).toEqual([])
   })
 
   it.each(Object.keys(STATIC_EXCEPTIONS))("%s overrides its destructive button", (theme) => {
     const rule = new RegExp(`\\[data-theme="${theme}"\\] button\\.bg-status-error\\\\/20[^{]*\\{[^}]*background-color`)
     expect(css).toMatch(rule)
-  })
-
-  it("PENDING_THEMES names only real themes", () => {
-    for (const t of PENDING_THEMES) expect(Object.keys(themes)).toContain(t)
   })
 })
