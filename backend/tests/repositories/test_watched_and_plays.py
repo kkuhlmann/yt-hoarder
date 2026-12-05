@@ -1,5 +1,5 @@
-"""The library's per-viewer play dimensions: "Watched date" folders, the play-count sort and
-the never-played filter."""
+"""The library's per-viewer play dimensions: "Watched date" folders, the play-count sort,
+the never-played filter, and Stats' Most Played."""
 
 import uuid
 from datetime import datetime, timedelta
@@ -15,6 +15,8 @@ from models import (
     User,
 )
 from repositories import media_details
+from repositories import play_history as history_repo
+from repositories import stats as stats_repo
 
 VIEWER = 1
 OTHER = 2
@@ -43,7 +45,7 @@ def _setup(n_media=3):
     return ids
 
 
-def _play(media_id, started_at, user_id=VIEWER, imported=False):
+def _play(media_id, started_at, user_id=VIEWER, imported=False, plays=1):
     with db.sync_session() as session:
         session.add(
             PlaySession(
@@ -57,6 +59,7 @@ def _play(media_id, started_at, user_id=VIEWER, imported=False):
                 media_seconds=0 if imported else 300,
                 source='library',
                 imported=imported,
+                plays=plays,
             )
         )
 
@@ -161,6 +164,42 @@ async def test_sort_by_play_count(test_database):
     assert [(r['id'], r['play_count']) for r in desc] == [(b, 3), (a, 1), (c, 0)]
     asc = await _list(sort_by='play_count', sort_direction='asc')
     assert [r['id'] for r in asc] == [c, a, b]
+
+
+async def test_play_count_sums_an_imported_rows_plays(test_database):
+    """An imported row carries the item's plays from before history; per-item counts sum it."""
+    a, _b, _c = _setup()
+    _play(a, datetime(2026, 4, 1), imported=True, plays=5)
+    _play(a, datetime(2026, 5, 1))
+
+    (row,) = [r for r in await _list() if r['id'] == a]
+    assert row['play_count'] == 6
+    assert await history_repo.get_play_count(VIEWER, a) == 6
+
+    kw = {'group_by': 'watched', 'user_id': VIEWER, 'rating_user_id': VIEWER}
+    assert _keys(await media_details.get_media_groups(**kw)) == [('2026', 1)]
+
+
+async def test_most_played_reads_the_viewers_history(test_database):
+    a, b, c = _setup()
+    with db.sync_session() as session:
+        session.get(MediaDetails, c).channel = 'Other chan'
+    _play(a, datetime(2026, 4, 1), imported=True, plays=4)
+    _play(b, datetime(2026, 4, 1))
+    _play(c, datetime(2026, 4, 1))
+    for _ in range(9):  # another user's plays never count, admin all-users view included
+        _play(b, datetime(2026, 4, 2), user_id=OTHER)
+
+    for scope in (VIEWER, None):
+        result = await stats_repo.get_engagement_stats(VIEWER, user_id=scope)
+        assert [(m['id'], m['plays']) for m in result['most_replayed']] == [(a, 4), (b, 1), (c, 1)]
+        assert result['top_channels'] == [
+            {'channel': 'Chan', 'total_plays': 5},
+            {'channel': 'Other chan', 'total_plays': 1},
+        ]
+
+    scoped = await stats_repo.get_engagement_stats(VIEWER, channel='Other chan')
+    assert [m['id'] for m in scoped['most_replayed']] == [c]
 
 
 async def test_never_played_filter(test_database):

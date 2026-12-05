@@ -4,6 +4,7 @@ from sqlmodel import select
 from database import db
 from logger import logger
 from models import (
+    NO_FILE_MEDIA_TYPES,
     DownloadJob,
     MediaAccess,
     MediaType,
@@ -165,9 +166,9 @@ async def update_subscription(id: int, params: dict) -> Subscription:
             'min_duration_seconds',
             'max_duration_seconds',
         ]
-        # A transcript-only subscription's mode is fixed at creation: these would turn it
-        # into a media subscription without changing what it indexes.
-        if subscription.media_type == MediaType.TRANSCRIPT:
+        # A transcript-only or stream-only subscription's mode is fixed at creation: these
+        # would turn it into a media subscription without changing what it keeps.
+        if subscription.media_type in NO_FILE_MEDIA_TYPES:
             allowed_fields = [f for f in allowed_fields if f not in _MEDIA_ONLY_SUBSCRIPTION_FIELDS]
         for field in allowed_fields:
             if field in params:

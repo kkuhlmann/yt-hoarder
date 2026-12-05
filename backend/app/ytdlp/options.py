@@ -173,6 +173,22 @@ class YtPostProcessor(PostProcessor):
         return [], info
 
 
+class CapturePathPostProcessor(PostProcessor):
+    """Remembers where yt-dlp put the finished file, writing nothing to the database.
+
+    For a download that changes an item in place, which takes its file only once the
+    change lands (see tasks.downloads._finish_in_place_download).
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.file_path: str | None = None
+
+    def run(self, info):
+        self.file_path = info['filepath']
+        return [], info
+
+
 class YtDlLogger:
     def debug(self, msg):
         logger.debug(msg)
@@ -415,6 +431,15 @@ _TRANSCRIPT_ONLY_AUDIO = {
 }
 
 
+_CAPTIONS_ONLY = {
+    'skip_download': True,
+    # Captions don't depend on media formats, so a video whose formats come back empty
+    # (PO-token or SABR trouble) can still be indexed from them.
+    'ignore_no_formats_error': True,
+    **_CAPTION_OPTIONS,
+}
+
+
 def _transcript_only_options(*, captions_only: bool) -> dict:
     """Options for a transcript-only item: its captions alone, or audio for Whisper.
 
@@ -424,14 +449,28 @@ def _transcript_only_options(*, captions_only: bool) -> dict:
     """
     if not captions_only:
         return dict(_TRANSCRIPT_ONLY_AUDIO)
-    return {
-        **_TRANSCRIPT_ONLY_AUDIO,
-        'skip_download': True,
-        # Captions don't depend on media formats, so a video whose formats come back empty
-        # (PO-token or SABR trouble) can still be indexed from them.
-        'ignore_no_formats_error': True,
-        **_CAPTION_OPTIONS,
+    return {**_TRANSCRIPT_ONLY_AUDIO, **_CAPTIONS_ONLY}
+
+
+def create_caption_fetch_options(url: str, outtmpl_base: str, cookie_file: str | None) -> dict:
+    """Options for fetching a library item's English captions alone, written as
+    `{outtmpl_base}.en.json3` (or `.en.vtt`).
+
+    Nothing is transferred but the caption file, so `ratelimit` is left out, as it is for
+    metadata extraction in ytdlp/info.py.
+    """
+    app_settings = settings_repo.sync_get_settings()
+    options = {
+        **_CAPTIONS_ONLY,
+        'outtmpl': f'{outtmpl_base}.%(ext)s',
+        'noplaylist': True,
+        'logger': YtDlLogger(),
+        'quiet': True,
     }
+    if app_settings.request_sleep_seconds > 0:
+        options['sleep_interval_requests'] = app_settings.request_sleep_seconds
+    options.update(_client_options(url, cookie_file, app_settings))
+    return options
 
 
 def create_ydl_options(

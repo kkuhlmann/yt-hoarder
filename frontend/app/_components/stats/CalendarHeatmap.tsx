@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react"
-import { localDateKey } from "@/app/lib/timezone"
+import { localDateKey, parseDateKey } from "@/app/lib/timezone"
 
 // Theme-aware heatmap scale: blend the accent into the surface at increasing
 // strength. CSS color-mix in inline styles re-resolves live on theme change.
@@ -29,6 +29,18 @@ const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Se
 type Day = { date: Date; count: number; dateKey: string }
 
 /**
+ * The days a grid ending on `endKey` covers: about a year on desktop, 13 weeks on
+ * mobile so the cells stay tappable and fit the width instead of side-scrolling.
+ * The start is pulled back to a Sunday, so every column is a whole week.
+ */
+export function heatmapRange(endKey: string, isMobile: boolean): { startKey: string; endKey: string } {
+  const start = parseDateKey(endKey)
+  start.setDate(start.getDate() - (isMobile ? 90 : 363))
+  start.setDate(start.getDate() - start.getDay())
+  return { startKey: localDateKey(start), endKey }
+}
+
+/**
  * A year of days as a GitHub-style grid, one column per week.
  *
  * Days are keyed by *local* date (`YYYY-MM-DD`), matching the server's per-zone buckets.
@@ -39,6 +51,7 @@ export function CalendarHeatmap({
   counts,
   maxCount,
   isMobile,
+  endDateKey,
   tipText,
   onDayClick,
   selectedDate,
@@ -47,21 +60,19 @@ export function CalendarHeatmap({
   counts: Map<string, number>
   maxCount: number
   isMobile: boolean
+  /** The last day shown, default today; later days in its week render blank. */
+  endDateKey?: string
   tipText: (count: number, dateKey: string) => string
   onDayClick?: (dateKey: string) => void
   selectedDate?: string | null
   summary: ReactNode
 }) {
-  // Desktop shows ~52 weeks; mobile shows ~13 weeks so the cells stay tappable
-  // and fit-to-width instead of side-scrolling.
-  const endDate = new Date()
-  const startDate = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate())
-  startDate.setDate(startDate.getDate() - (isMobile ? 90 : 363))
-  startDate.setDate(startDate.getDate() - startDate.getDay()) // align to Sunday
+  const lastKey = endDateKey ?? localDateKey(new Date())
+  const { startKey } = heatmapRange(lastKey, isMobile)
 
   const weeks: Day[][] = []
-  const current = new Date(startDate)
-  while (current <= endDate) {
+  const current = parseDateKey(startKey)
+  while (localDateKey(current) <= lastKey) {
     const week: Day[] = []
     for (let d = 0; d < 7; d++) {
       const dateKey = localDateKey(current)
@@ -75,7 +86,7 @@ export function CalendarHeatmap({
 
   // Show the tooltip for a cell — used by both hover (desktop) and tap (mobile).
   const showTip = (e: ReactMouseEvent<HTMLDivElement>, day: Day) => {
-    if (day.date > endDate) return
+    if (day.dateKey > lastKey) return
     const rect = e.currentTarget.getBoundingClientRect()
     const parentRect = e.currentTarget.closest(".relative")?.getBoundingClientRect()
     if (parentRect) {
@@ -140,7 +151,7 @@ export function CalendarHeatmap({
             {weeks.map((week, wi) => (
               <div key={wi} style={{ display: "grid", gridTemplateRows: "repeat(7, 1fr)", gap: "2px" }}>
                 {week.map((day) => {
-                  const future = day.date > endDate
+                  const pastEnd = day.dateKey > lastKey
                   const selected = selectedDate === day.dateKey
                   return (
                     <div
@@ -149,9 +160,9 @@ export function CalendarHeatmap({
                       style={{
                         aspectRatio: "1",
                         width: "100%",
-                        backgroundColor: future ? "transparent" : heatmapColor(day.count, maxCount),
+                        backgroundColor: pastEnd ? "transparent" : heatmapColor(day.count, maxCount),
                         borderRadius: "2px",
-                        cursor: future ? "default" : "pointer",
+                        cursor: pastEnd ? "default" : "pointer",
                         outline: selected ? "2px solid var(--text-primary)" : undefined,
                         outlineOffset: selected ? "-1px" : undefined,
                       }}
@@ -159,7 +170,7 @@ export function CalendarHeatmap({
                       onClick={(e) => {
                         e.stopPropagation()
                         showTip(e, day)
-                        if (!future) onDayClick?.(day.dateKey)
+                        if (!pastEnd) onDayClick?.(day.dateKey)
                       }}
                     />
                   )

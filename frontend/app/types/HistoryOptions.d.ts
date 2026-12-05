@@ -4,7 +4,7 @@ export interface PlaySessionRecord {
   media_details_id: number | null
   title: string | null
   channel: string | null
-  media_type: "AUDIO" | "VIDEO" | "TRANSCRIPT"
+  media_type: "AUDIO" | "VIDEO" | "TRANSCRIPT" | "STREAM"
   duration: number | null
   started_at: string
   ended_at: string
@@ -67,6 +67,8 @@ export interface PlayCalendar {
   total_days_active: number
   start_date: string
   end_date: string
+  /** Earliest day with a counted play at any time; null when there is none. */
+  first_date: string | null
 }
 
 export interface RhythmCell {
@@ -82,20 +84,8 @@ export interface ListeningRhythm {
   max_seconds: number
 }
 
-export interface TopItem {
-  media_details_id: number | null
-  title: string | null
-  channel: string | null
-  seconds: number
-  plays: number
-  available: boolean
-}
-
 export interface TopListening {
-  items: TopItem[]
-  rewatched: TopItem[]
   channels: { channel: string; seconds: number; plays: number }[]
-  tags: { tag_id: number; name: string; seconds: number; plays: number }[]
 }
 
 export interface OnThisDay {

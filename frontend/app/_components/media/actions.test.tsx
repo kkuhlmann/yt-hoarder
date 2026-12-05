@@ -14,6 +14,7 @@ const args: BuildMediaActionsArgs = {
   actions: {} as MediaActions,
   dialogs: { open: vi.fn() } as unknown as MediaDialogs,
   onClip: vi.fn(),
+  offlineSupported: true,
 }
 
 const keys = (overrides: Partial<BuildMediaActionsArgs>) =>
@@ -23,6 +24,7 @@ describe("buildMediaActions", () => {
   it("offers the full set online", () => {
     expect(keys({})).toEqual([
       "transcript",
+      "upgrade",
       "tags",
       "playlist",
       "share",
@@ -30,6 +32,56 @@ describe("buildMediaActions", () => {
       "clip",
       "delete",
     ])
+  })
+
+  it.each(["ALL", "STREAM"])("serves the %s view the library's set", (status) => {
+    expect(keys({ status })).toEqual(keys({}))
+  })
+
+  const visibleFor = (row: object, overrides: Partial<BuildMediaActionsArgs> = {}) =>
+    buildMediaActions({ ...args, status: "ALL", ...overrides })
+      .filter((action) => !action.unavailable?.(row as never))
+      .map((action) => action.key)
+
+  it.each([
+    ["STREAM", ["transcript", "upgrade", "tags", "share", "clip", "delete"]],
+    ["TRANSCRIPT", ["transcript", "upgrade", "tags", "share", "clip", "delete"]],
+    ["VIDEO", ["transcript", "tags", "playlist", "share", "offline", "clip", "delete"]],
+  ])("shows the owner's %s row in the All view only what it can do", (mediaType, shown) => {
+    const row = {
+      media_details_id: 1,
+      media_type: mediaType,
+      status: "COMPLETE",
+      owner_id: 1,
+      youtube_id: "abc",
+    }
+
+    expect(visibleFor(row)).toEqual(shown)
+  })
+
+  it("clips an item with no file only from YouTube, which the server cuts it from", () => {
+    const row = { media_details_id: 1, media_type: "STREAM", status: "COMPLETE", owner_id: 1 }
+
+    expect(visibleFor({ ...row, youtube_id: null })).not.toContain("clip")
+    expect(visibleFor({ ...row, youtube_id: "abc" })).toContain("clip")
+  })
+
+  it.each(["STREAM", "VIDEO"])(
+    "grays out generating a %s row's transcript for anyone but its owner",
+    (mediaType) => {
+      const row = { media_details_id: 1, media_type: mediaType, status: "COMPLETE", owner_id: 2 }
+
+      expect(visibleFor(row)).not.toContain("transcript")
+      expect(visibleFor(row, { user: { id: 3, is_admin: true } })).toContain("transcript")
+      // A job already running shows anyone its progress.
+      expect(visibleFor({ ...row, transcript_task_status: "QUEUED" })).toContain("transcript")
+    }
+  )
+
+  it("shows anyone a transcript-only item's transcript", () => {
+    const row = { media_details_id: 1, media_type: "TRANSCRIPT", status: "COMPLETE", owner_id: 2 }
+
+    expect(visibleFor(row)).toContain("transcript")
   })
 
   it("offers the Transcripts view only what applies to a file-less row", () => {
@@ -59,6 +111,22 @@ describe("buildMediaActions", () => {
     remove.onClick!(row)
 
     expect(open).toHaveBeenCalledWith("deleteTranscripts", row)
+  })
+
+  it("leaves the offline button out where offline can't work", () => {
+    expect(keys({ offlineSupported: false })).not.toContain("offline")
+  })
+
+  it.each([
+    ["the owner", { id: 1, is_admin: false }, false],
+    ["an admin", { id: 2, is_admin: true }, false],
+    ["anyone else", { id: 2, is_admin: false }, true],
+  ])("lets %s share, or grays Share out", (_who, user, grayed) => {
+    const row = { media_details_id: 1, owner_id: 1, status: "COMPLETE" } as never
+    for (const status of ["COMPLETE", "TRANSCRIPTS"]) {
+      const share = buildMediaActions({ ...args, status, user }).find((a) => a.key === "share")!
+      expect(share.disabled!(row)).toBe(grayed)
+    }
   })
 
   it("keeps only the offline button in offline mode, whatever the scope", () => {

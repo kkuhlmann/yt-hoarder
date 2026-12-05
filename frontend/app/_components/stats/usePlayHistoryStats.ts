@@ -12,7 +12,6 @@ import type {
   ListeningOverTime,
   ListeningRhythm,
   OnThisDay,
-  PlayCalendar,
   TopListening,
 } from "@/app/types/HistoryOptions"
 import type { Granularity, StatsFilter } from "@/app/types/StatsOptions"
@@ -20,7 +19,6 @@ import type { Granularity, StatsFilter } from "@/app/types/StatsOptions"
 export type PlayHistoryStats = {
   summary: HistorySummary | null
   overTime: ListeningOverTime | null
-  calendar: PlayCalendar | null
   rhythm: ListeningRhythm | null
   top: TopListening | null
   onThisDay: OnThisDay | null
@@ -29,7 +27,6 @@ export type PlayHistoryStats = {
 const EMPTY: PlayHistoryStats = {
   summary: null,
   overTime: null,
-  calendar: null,
   rhythm: null,
   top: null,
   onThisDay: null,
@@ -58,15 +55,14 @@ export function usePlayHistoryStats(filter: StatsFilter, granularity: Granularit
       const get = <T,>(path: string, extra: Record<string, string> = {}) =>
         axios.get<T>(apiUrl(path), { params: { ...params, ...extra }, signal }).then((r) => r.data)
       try {
-        const [summary, overTime, calendar, rhythm, top, onThisDay] = await Promise.all([
+        const [summary, overTime, rhythm, top, onThisDay] = await Promise.all([
           get<HistorySummary>(historyApi.summary),
           get<ListeningOverTime>(historyApi.overTime, { granularity }),
-          get<PlayCalendar>(historyApi.calendar),
           get<ListeningRhythm>(historyApi.rhythm),
           get<TopListening>(historyApi.top),
           get<OnThisDay>(historyApi.onThisDay),
         ])
-        setStats({ summary, overTime, calendar, rhythm, top, onThisDay })
+        setStats({ summary, overTime, rhythm, top, onThisDay })
         setFailed(false)
       } catch (error) {
         if (axios.isCancel(error)) return

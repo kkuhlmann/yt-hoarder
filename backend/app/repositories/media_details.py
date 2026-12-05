@@ -2,8 +2,9 @@ import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 
-from sqlalchemy import and_, asc, case, delete, desc, exists, func, or_
+from sqlalchemy import and_, asc, case, delete, desc, exists, func, literal, or_
 from sqlalchemy import select as sa_select
 from sqlalchemy import update as sa_update
 from sqlalchemy.dialects import postgresql
@@ -15,14 +16,24 @@ from database import db
 from local_time import local_bounds_utc, local_ts
 from logger import logger
 from models import (
+    IN_PLACE_SOURCES,
+    LIBRARY_MEDIA_TYPES,
+    NO_FILE_MEDIA_TYPES,
+    STREAM_SUPERSEDING_TYPES,
+    Clip,
+    DownloadJob,
     MediaAccess,
     MediaDetails,
     MediaRating,
     MediaTag,
     MediaType,
     PlaybackState,
+    Playlist,
+    PlaylistMedia,
     PlaySession,
+    SourceType,
     Tag,
+    TaskRecord,
     TaskStatus,
     TranscriptBlock,
     utc_now,
@@ -30,6 +41,7 @@ from models import (
 from repositories.pagination import page_count
 from services.cleanup import delete_file
 from ytdlp.files import delete_thumbnail, kept_thumbnail_path, move_thumbnail
+from ytdlp.urls import youtube_video_id
 
 # Chunk size for url IN (...) lookups — a whole-channel enumeration can be thousands
 # of URLs, well past Postgres' bind-parameter ceiling.
@@ -171,7 +183,7 @@ def play_counts_subquery(user_id: int):
     return (
         sa_select(
             PlaySession.media_details_id.label('media_details_id'),
-            func.count().label('play_count'),
+            func.sum(PlaySession.plays).label('play_count'),
         )
         .where(PlaySession.user_id == user_id, PlaySession.media_details_id.is_not(None))
         .group_by(PlaySession.media_details_id)
@@ -198,24 +210,46 @@ def _accessible_to(user_id: int, media):
     return or_(media.owner_id == user_id, media.id.in_(shared))
 
 
-def _not_superseded_condition(user_id: int):
-    """Hide a transcript-only row once the user can search the same URL's full media.
+def _supersedes(full, lesser_type: MediaType):
+    """What makes `full` (MediaDetails or an alias) supersede a `lesser_type` row of its URL.
 
-    A full row counts only when it has transcript blocks, so a downloaded video still
-    awaiting its transcript leaves the transcript-only entry visible meanwhile, and one
-    deleted without keeping its transcript brings the entry back. Decided per viewer,
-    since the full media may be shared with one user and not another.
+    A transcript-only row gives way to downloaded media the user can search, so only a full
+    row with transcript blocks counts: a downloaded video still awaiting its transcript
+    leaves the entry visible meanwhile, and one deleted without keeping its transcript
+    brings it back. A stream-only row gives way to anything COMPLETE that keeps more of the
+    video, so an upgrade still in flight, or one that failed, leaves the item watchable.
+    URL and access are the caller's to add.
+    """
+    if lesser_type == MediaType.TRANSCRIPT:
+        return and_(
+            full.media_type.in_(LIBRARY_MEDIA_TYPES),
+            exists().where(TranscriptBlock.media_details_id == full.id),
+        )
+    return and_(
+        full.media_type.in_(STREAM_SUPERSEDING_TYPES),
+        full.status == TaskStatus.COMPLETE,
+    )
+
+
+def _not_superseded_condition(user_id: int):
+    """Hide a transcript-only or stream-only row the user has superseded (see _supersedes).
+
+    Decided per viewer, since the fuller media may be shared with one user and not another.
     """
     full = aliased(MediaDetails)
     superseded = exists().where(
         and_(
             full.url == MediaDetails.url,
-            full.media_type != MediaType.TRANSCRIPT,
             _accessible_to(user_id, full),
-            exists().where(TranscriptBlock.media_details_id == full.id),
+            or_(
+                *(
+                    and_(MediaDetails.media_type == lesser, _supersedes(full, lesser))
+                    for lesser in NO_FILE_MEDIA_TYPES
+                )
+            ),
         )
     )
-    return or_(MediaDetails.media_type != MediaType.TRANSCRIPT, ~superseded)
+    return or_(MediaDetails.media_type.not_in(NO_FILE_MEDIA_TYPES), ~superseded)
 
 
 def _build_media_conditions(
@@ -276,9 +310,9 @@ def _build_media_conditions(
     neither a play nor a resume position for. Both follow the viewer even in the admin
     all-users view, as tags and ratings do.
 
-    A user-scoped query always drops transcript-only rows the user has superseded with
-    the full media (_not_superseded_condition). The admin all-users view (user_id None)
-    shows every row, duplicates included.
+    A user-scoped query always drops transcript-only and stream-only rows the user has
+    superseded with fuller media (_not_superseded_condition). The admin all-users view
+    (user_id None) shows every row, duplicates included.
     """
     conditions = []
 
@@ -498,7 +532,7 @@ def _unpack_joined_results(result, has_playback_join: bool) -> tuple[list, dict[
     """Unpack query results, handling the different shapes from add_columns JOIN vs plain query.
 
     Returns (records, playback_from_join) where playback_from_join maps
-    media_id -> {playback_position, last_accessed, access_count, play_count}.
+    media_id -> {playback_position, last_accessed, play_count}.
     """
     if has_playback_join:
         rows = result.unique().all()
@@ -507,8 +541,7 @@ def _unpack_joined_results(result, has_playback_join: bool) -> tuple[list, dict[
             row[0].id: {
                 'playback_position': row[1],
                 'last_accessed': row[2],
-                'access_count': row[3],
-                'play_count': row[4],
+                'play_count': row[3],
             }
             for row in rows
         }
@@ -517,6 +550,29 @@ def _unpack_joined_results(result, has_playback_join: bool) -> tuple[list, dict[
         playback_from_join = {}
 
     return records, playback_from_join
+
+
+def upgrade_task_info(media: MediaDetails, record: TaskRecord | None) -> dict | None:
+    """The download turning this no-file item into audio or video, when one is linked.
+
+    An item changing type keeps its old type until the download lands, so the list shows
+    its progress here rather than as the item's own status.
+    """
+    if (
+        record is None
+        or media.media_type not in NO_FILE_MEDIA_TYPES
+        or record.media_type not in LIBRARY_MEDIA_TYPES
+        # A download that landed changed the item's type; one skipped never changed it.
+        or record.status in (TaskStatus.COMPLETE, TaskStatus.SKIPPED, TaskStatus.DELETED)
+    ):
+        return None
+    return {
+        'status': record.status.value,
+        'progress': record.percent_complete,
+        'media_type': record.media_type.value,
+        'task_id': record.task_id,
+        'record_id': record.id,
+    }
 
 
 def _serialize_media_record(
@@ -535,7 +591,6 @@ def _serialize_media_record(
     record_dict['last_accessed'] = (
         playback_data['last_accessed'].isoformat() if playback_data.get('last_accessed') else None
     )
-    record_dict['access_count'] = playback_data.get('access_count') or 0
     record_dict['play_count'] = playback_data.get('play_count') or 0
 
     # Add joined task record data for real-time progress
@@ -545,8 +600,9 @@ def _serialize_media_record(
     if record.download_task_record:
         record_dict['download_task_progress'] = record.download_task_record.percent_complete
         record_dict['download_task_status'] = record.download_task_record.status.value
+    record_dict['upgrade_task'] = upgrade_task_info(record, record.download_task_record)
+    record_dict['youtube_id'] = youtube_video_id(record.url)
 
-    # Add transcript block count (for deleted records)
     if transcript_count is not None:
         record_dict['transcript_block_count'] = transcript_count
 
@@ -682,6 +738,9 @@ def _group_agg_columns(range_field) -> list:
         func.sum(case((MediaDetails.media_type == MediaType.TRANSCRIPT, 1), else_=0)).label(
             'transcript_count'
         ),
+        func.sum(case((MediaDetails.media_type == MediaType.STREAM, 1), else_=0)).label(
+            'stream_count'
+        ),
     ]
 
 
@@ -697,6 +756,7 @@ def _build_group(key: str, label: str, row, sample_ids: list[int]) -> dict:
         'video_count': int(row.video_count or 0),
         'audio_count': int(row.audio_count or 0),
         'transcript_count': int(row.transcript_count or 0),
+        'stream_count': int(row.stream_count or 0),
         'sample_media_ids': list(sample_ids),
     }
 
@@ -1063,14 +1123,14 @@ async def get_deleted_media_by_url_type_owner(
 def has_playable_file(media: MediaDetails) -> bool:
     """Whether the app holds a finished file of this item it can stream or cut.
 
-    A transcript-only item never does, even mid-chain while its `file_path` holds the
-    audio staged for Whisper: that file is not the media and is deleted once the
-    transcript lands.
+    Only downloaded media does. A transcript-only item never does, even mid-chain while
+    its `file_path` holds the audio staged for Whisper: that file is not the media and is
+    deleted once the transcript lands.
     """
     return (
         media.status == TaskStatus.COMPLETE
         and bool(media.file_path)
-        and media.media_type != MediaType.TRANSCRIPT
+        and media.media_type in LIBRARY_MEDIA_TYPES
     )
 
 
@@ -1108,15 +1168,12 @@ async def get_media_details_by_download_task_record_id(
         return result.scalar_one_or_none()
 
 
-async def soft_delete_media_details_by_id(id: int, keep_thumbnail: bool = False) -> int:
+async def soft_delete_media_details_by_id(id: int) -> int:
     """
     Soft delete a MediaDetails record:
-    - Deletes the media file from disk, and its thumbnail unless `keep_thumbnail`
+    - Deletes the media file from disk, and its thumbnail
     - Marks the record as DELETED (preserves record for skip logic)
     - Clears file_path and transcript fields
-
-    `keep_thumbnail` is for a delete that keeps the transcript: the Transcripts view still
-    lists the item, so its thumbnail moves out of the media folder to its kept path.
 
     Returns:
         Number of records modified (0 or 1)
@@ -1129,14 +1186,7 @@ async def soft_delete_media_details_by_id(id: int, keep_thumbnail: bool = False)
         if not md:
             return 0
 
-        thumbnail_path = None
-        if keep_thumbnail and md.thumbnail_path:
-            # Before delete_file below, whose sidecar cleanup would take it.
-            thumbnail_path = move_thumbnail(
-                md.thumbnail_path, kept_thumbnail_path(md.url, md.media_type)
-            )
-        else:
-            delete_thumbnail(md.thumbnail_path)
+        delete_thumbnail(md.thumbnail_path)
 
         if md.file_path:
             delete_file(md.file_path, cleanup_sidecars=True)
@@ -1145,7 +1195,7 @@ async def soft_delete_media_details_by_id(id: int, keep_thumbnail: bool = False)
         md.status = TaskStatus.DELETED
         md.file_path = None
         md.file_size_bytes = None
-        md.thumbnail_path = thumbnail_path
+        md.thumbnail_path = None
         md.transcript_task_record_id = None
 
         await session.commit()
@@ -1172,7 +1222,7 @@ async def transfer_ownership(media_details_id: int, new_owner_id: int) -> bool:
         return True
 
 
-_PLAYBACK_SORT_FIELDS = {'last_accessed', 'access_count', 'playback_position'}
+_PLAYBACK_SORT_FIELDS = {'last_accessed', 'playback_position'}
 
 
 def _order_media(stmt, sort_by, sort_direction, ps_alias, plays_alias, rating_alias):
@@ -1290,7 +1340,6 @@ async def get_all_media_details(
             stmt = stmt.add_columns(
                 ps_alias.c.playback_position,
                 ps_alias.c.last_accessed,
-                ps_alias.c.access_count,
                 func.coalesce(plays_alias.c.play_count, 0),
             )
 
@@ -1313,11 +1362,8 @@ async def get_all_media_details(
 
         record_ids = [r.id for r in records]
 
-        # For DELETED status and the Transcripts view, fetch transcript block counts in
-        # a single query
-        with_transcript_counts = has_transcript or status == 'DELETED'
         transcript_counts = {}
-        if with_transcript_counts and records:
+        if records:
             count_stmt = (
                 sa_select(
                     TranscriptBlock.media_details_id,
@@ -1335,9 +1381,7 @@ async def get_all_media_details(
             _serialize_media_record(
                 record,
                 playback_data=playback_from_join.get(record.id, {}),
-                transcript_count=transcript_counts.get(record.id, 0)
-                if with_transcript_counts
-                else None,
+                transcript_count=transcript_counts.get(record.id, 0),
                 rating=ratings_map.get(record.id),
                 tags=tags_map.get(record.id, []),
             )
@@ -1506,11 +1550,15 @@ def sync_mark_download_cancelled(url: str, media_type_value: str | None) -> int:
 
 
 def sync_get_in_flight_transcript_only_urls() -> list[str]:
-    """URLs of transcript-only items whose staged files may still be needed."""
+    """URLs whose staged transcript files may still be needed: transcript-only items in
+    flight, and stream-only items being indexed in place, which stay COMPLETE meanwhile."""
     stmt = sa_select(MediaDetails.url).where(
-        and_(
-            MediaDetails.media_type == MediaType.TRANSCRIPT,
-            MediaDetails.status.in_(_CANCELLABLE_MEDIA_STATUSES),
+        or_(
+            and_(
+                MediaDetails.media_type == MediaType.TRANSCRIPT,
+                MediaDetails.status.in_(_CANCELLABLE_MEDIA_STATUSES),
+            ),
+            _changing_to_condition(MediaType.TRANSCRIPT, IN_PLACE_RUNNING_STATUSES),
         )
     )
     with db.sync_session() as session:
@@ -1569,44 +1617,105 @@ def sync_finish_transcript_only(
             session.execute(stmt)
 
 
-async def has_full_transcript(url: str, user_id: int) -> bool:
-    """Whether the user can already search `url` through a full media row's transcript."""
-    stmt = sa_select(
-        exists().where(
-            and_(
-                MediaDetails.url == url,
-                MediaDetails.media_type != MediaType.TRANSCRIPT,
-                _accessible_to(user_id, MediaDetails),
-                exists().where(TranscriptBlock.media_details_id == MediaDetails.id),
-            )
-        )
-    )
-    async with db.get_async_session() as session:
-        return bool((await session.execute(stmt)).scalar())
+def sync_finish_stream_only(
+    media_details_id: int,
+    *,
+    placeholder_task_id: str | None,
+    record: TaskRecord,
+    thumbnail_path: str | None,
+) -> int | None:
+    """End a stream-only item, its task record and media row COMPLETE in one transaction.
 
+    With a placeholder, the RESOLVING row becomes the record, but only while it is still
+    RESOLVING, so a cancel that landed during resolution wins: None comes back and nothing
+    is written. Without one (a subscription job) `record`, already COMPLETE, is inserted.
+    One transaction, so a crash leaves the placeholder RESOLVING for startup recovery to
+    re-run populate, never a COMPLETE record over an unfinished row.
 
-def sync_get_urls_with_full_transcript(urls: list[str], user_id: int | None) -> set[str]:
-    """Which of `urls` the user can already search through a full media row's transcript.
-
-    The subscription filter's batched form of _not_superseded_condition: a transcript-only
-    job for one of these is dropped. user_id None (an unowned subscription) counts every
-    full row as visible.
+    Returns:
+        The task record's id, or None when the placeholder was no longer RESOLVING.
     """
+    with db.sync_session() as session:
+        if placeholder_task_id:
+            record_id = session.execute(
+                sa_update(TaskRecord)
+                .where(
+                    and_(
+                        TaskRecord.task_id == placeholder_task_id,
+                        TaskRecord.status == TaskStatus.RESOLVING,
+                    )
+                )
+                .values(
+                    status=TaskStatus.COMPLETE,
+                    status_message=record.status_message,
+                    percent_complete=100,
+                    title=record.title,
+                    channel=record.channel,
+                    release_timestamp=record.release_timestamp,
+                    pending_payload=None,
+                    updated_at=utc_now(),
+                )
+                .returning(TaskRecord.id)
+            ).scalar_one_or_none()
+            if record_id is None:
+                return None
+        else:
+            session.add(record)
+            session.flush()
+            record_id = record.id
+
+        values: dict = {
+            'status': TaskStatus.COMPLETE,
+            'downloaded_at': func.coalesce(MediaDetails.downloaded_at, utc_now()),
+            'download_task_record_id': record_id,
+        }
+        if thumbnail_path:
+            values['thumbnail_path'] = thumbnail_path
+        session.execute(
+            sa_update(MediaDetails).where(MediaDetails.id == media_details_id).values(**values)
+        )
+        return record_id
+
+
+def _superseded_urls_stmt(urls: list[str], user_id: int | None, media_type: MediaType):
+    conditions = [MediaDetails.url.in_(urls), _supersedes(MediaDetails, media_type)]
+    if user_id is not None:
+        conditions.append(_accessible_to(user_id, MediaDetails))
+    return sa_select(MediaDetails.url).where(and_(*conditions)).distinct()
+
+
+async def is_superseded_for(url: str, user_id: int, media_type: MediaType | None) -> bool:
+    """Whether a `media_type` row of `url` would be hidden from the user on arrival.
+
+    The router's single-URL form of _not_superseded_condition. Only no-file types are ever
+    superseded.
+    """
+    if media_type not in NO_FILE_MEDIA_TYPES:
+        return False
+    async with db.get_async_session() as session:
+        result = await session.execute(_superseded_urls_stmt([url], user_id, media_type))
+        return result.first() is not None
+
+
+def sync_get_superseded_urls(
+    urls: list[str], user_id: int | None, media_type: MediaType | None
+) -> set[str]:
+    """Which of `urls` a `media_type` row would be hidden for, per _not_superseded_condition.
+
+    The subscription filter's batched form: a no-file job for one of these is dropped.
+    user_id None (an unowned subscription) counts every fuller row as visible.
+    """
+    if media_type not in NO_FILE_MEDIA_TYPES:
+        return set()
     found: set[str] = set()
     unique_urls = list(dict.fromkeys(urls))
 
     with db.sync_session() as session:
         for start in range(0, len(unique_urls), _URL_BATCH_SIZE):
             chunk = unique_urls[start : start + _URL_BATCH_SIZE]
-            conditions = [
-                MediaDetails.url.in_(chunk),
-                MediaDetails.media_type != MediaType.TRANSCRIPT,
-                exists().where(TranscriptBlock.media_details_id == MediaDetails.id),
-            ]
-            if user_id is not None:
-                conditions.append(_accessible_to(user_id, MediaDetails))
-            stmt = sa_select(MediaDetails.url).where(and_(*conditions)).distinct()
-            found.update(session.execute(stmt).scalars())
+            found.update(
+                session.execute(_superseded_urls_stmt(chunk, user_id, media_type)).scalars()
+            )
 
     return found
 
@@ -1789,3 +1898,534 @@ def sync_update_by_id(media_id: int, **updates) -> MediaDetails | None:
         session.flush()
         session.refresh(md)
         return md
+
+
+# --- In-place type changes ---
+#
+# An owner's request for a fuller type turns their own no-file row into it instead of making
+# a second row (models.is_in_place), and a downgrade turns a row back. Either way the row keeps
+# its id, so everything hung off it (tags, ratings, play history, shares) stays with the item.
+
+# Statuses in which a chain may still write to the row it is linked to.
+IN_PLACE_RUNNING_STATUSES = (
+    TaskStatus.RESOLVING,
+    TaskStatus.QUEUED,
+    TaskStatus.IN_PROGRESS,
+    TaskStatus.RETRY,
+    TaskStatus.POSTPROCESSING,
+)
+
+
+# A row its owner filtered out or deleted: nobody wants what it stands for.
+_UNWANTED_STATUSES = (TaskStatus.SKIPPED, TaskStatus.DELETED)
+
+
+class InPlaceOutcome(str, Enum):
+    FLIPPED = 'FLIPPED'
+    # Someone else's row of the target type got there first; the item's users were given it.
+    GRANTED = 'GRANTED'
+    # The row was deleted or changed while the chain ran.
+    GONE = 'GONE'
+
+
+def _linked_record_in(record_id_column, target: MediaType, statuses):
+    return exists().where(
+        and_(
+            TaskRecord.id == record_id_column,
+            TaskRecord.media_type == target,
+            TaskRecord.status.in_(statuses),
+        )
+    )
+
+
+def _changing_to_condition(target: MediaType, statuses):
+    """A no-file row an in-place chain is turning into `target`.
+
+    A promote's download record is COMPLETE once it has staged the captions or audio, and
+    the row stays a stream until its transcript lands, so for TRANSCRIPT the transcript
+    record counts too.
+    """
+    linked = [_linked_record_in(MediaDetails.download_task_record_id, target, statuses)]
+    if target == MediaType.TRANSCRIPT:
+        linked.append(_linked_record_in(MediaDetails.transcript_task_record_id, target, statuses))
+    return and_(MediaDetails.media_type.in_(IN_PLACE_SOURCES[target]), or_(*linked))
+
+
+def _busy_condition():
+    """The row's linked download or transcript is still running, so a second chain on it
+    would race the first one's flip."""
+    return or_(
+        *(
+            exists().where(
+                and_(
+                    TaskRecord.id == column,
+                    TaskRecord.status.in_(IN_PLACE_RUNNING_STATUSES),
+                )
+            )
+            for column in (
+                MediaDetails.download_task_record_id,
+                MediaDetails.transcript_task_record_id,
+            )
+        )
+    )
+
+
+def _candidates_stmt(urls: list[str], user_id: int, target: MediaType):
+    return select(MediaDetails).where(
+        and_(
+            MediaDetails.url.in_(urls),
+            MediaDetails.owner_id == user_id,
+            MediaDetails.status == TaskStatus.COMPLETE,
+            MediaDetails.media_type.in_(IN_PLACE_SOURCES[target]),
+        )
+    )
+
+
+def _pick_candidates(rows, target: MediaType) -> dict[str, MediaDetails]:
+    """One row per URL, in IN_PLACE_SOURCES' order of preference."""
+    order = IN_PLACE_SOURCES[target]
+    picked: dict[str, MediaDetails] = {}
+    for row in rows:
+        current = picked.get(row.url)
+        if current is None or order.index(row.media_type) < order.index(current.media_type):
+            picked[row.url] = row
+    return picked
+
+
+async def get_owned_in_place_candidate(
+    url: str, user_id: int | None, target: MediaType | None
+) -> MediaDetails | None:
+    """The user's own COMPLETE no-file row of `url` that a request for `target` changes."""
+    if user_id is None or target not in IN_PLACE_SOURCES:
+        return None
+    async with db.get_async_session() as session:
+        rows = (await session.execute(_candidates_stmt([url], user_id, target))).scalars().all()
+    return _pick_candidates(rows, target).get(url)
+
+
+def sync_get_owned_in_place_candidates(
+    urls: list[str], user_id: int | None, target: MediaType | None
+) -> dict[str, MediaDetails]:
+    """Batched get_owned_in_place_candidate: url -> the row a `target` job changes."""
+    if user_id is None or target not in IN_PLACE_SOURCES:
+        return {}
+    unique_urls = list(dict.fromkeys(urls))
+    rows: list[MediaDetails] = []
+    with db.sync_session() as session:
+        for start in range(0, len(unique_urls), _URL_BATCH_SIZE):
+            chunk = unique_urls[start : start + _URL_BATCH_SIZE]
+            rows.extend(session.execute(_candidates_stmt(chunk, user_id, target)).scalars())
+    return _pick_candidates(rows, target)
+
+
+async def is_busy(media_details_id: int) -> bool:
+    async with db.get_async_session() as session:
+        stmt = sa_select(MediaDetails.id).where(
+            and_(MediaDetails.id == media_details_id, _busy_condition())
+        )
+        return (await session.execute(stmt)).first() is not None
+
+
+def sync_is_busy(media_details_id: int) -> bool:
+    with db.sync_session() as session:
+        stmt = sa_select(MediaDetails.id).where(
+            and_(MediaDetails.id == media_details_id, _busy_condition())
+        )
+        return session.execute(stmt).first() is not None
+
+
+async def get_row_changing_to(url: str, target: MediaType | None) -> MediaDetails | None:
+    """The row an in-place chain is turning into `target` for this URL, if one is running."""
+    if target not in IN_PLACE_SOURCES:
+        return None
+    stmt = select(MediaDetails).where(
+        and_(
+            MediaDetails.url == url,
+            _changing_to_condition(target, IN_PLACE_RUNNING_STATUSES),
+        )
+    )
+    async with db.get_async_session() as session:
+        return (await session.execute(stmt)).scalars().first()
+
+
+def sync_get_rows_changing_to(urls: list[str], target: MediaType | None) -> dict[str, MediaDetails]:
+    """Batched get_row_changing_to: url -> the row being changed into `target`."""
+    if target not in IN_PLACE_SOURCES:
+        return {}
+    found: dict[str, MediaDetails] = {}
+    unique_urls = list(dict.fromkeys(urls))
+    with db.sync_session() as session:
+        for start in range(0, len(unique_urls), _URL_BATCH_SIZE):
+            chunk = unique_urls[start : start + _URL_BATCH_SIZE]
+            stmt = select(MediaDetails).where(
+                and_(
+                    MediaDetails.url.in_(chunk),
+                    _changing_to_condition(target, IN_PLACE_RUNNING_STATUSES),
+                )
+            )
+            for row in session.execute(stmt).scalars():
+                found.setdefault(row.url, row)
+    return found
+
+
+def sync_get_dismissed_urls(
+    urls: list[str], user_id: int | None, target: MediaType | None
+) -> set[str]:
+    """Which of `urls` have a row the user can see whose owner dropped `target` from it.
+
+    Any type and status: a downgraded item has changed type, so the row that remembers the
+    drop is no longer of the type a subscription asks for. user_id None (an unowned
+    subscription) counts every row.
+    """
+    if target is None:
+        return set()
+    found: set[str] = set()
+    unique_urls = list(dict.fromkeys(urls))
+    with db.sync_session() as session:
+        for start in range(0, len(unique_urls), _URL_BATCH_SIZE):
+            chunk = unique_urls[start : start + _URL_BATCH_SIZE]
+            conditions = [
+                MediaDetails.url.in_(chunk),
+                MediaDetails.dismissed_media_types.contains([MediaType(target).value]),
+            ]
+            if user_id is not None:
+                conditions.append(_accessible_to(user_id, MediaDetails))
+            stmt = sa_select(MediaDetails.url).where(and_(*conditions)).distinct()
+            found.update(session.execute(stmt).scalars())
+    return found
+
+
+def _has_running_chain(session, media: MediaDetails) -> bool:
+    record_ids = [
+        rid for rid in (media.download_task_record_id, media.transcript_task_record_id) if rid
+    ]
+    if not record_ids:
+        return False
+    stmt = sa_select(TaskRecord.id).where(
+        and_(TaskRecord.id.in_(record_ids), TaskRecord.status.in_(IN_PLACE_RUNNING_STATUSES))
+    )
+    return session.execute(stmt).first() is not None
+
+
+def _copy_access_rows(session, src_id: int, dst_id: int, owner_id: int | None) -> None:
+    """Give everyone who can see `src_id` (and `owner_id`, directly) the same on `dst_id`."""
+    rows = session.execute(
+        sa_select(MediaAccess.user_id, MediaAccess.source_type, MediaAccess.source_id).where(
+            MediaAccess.media_details_id == src_id
+        )
+    ).all()
+    now = utc_now()
+    values = [
+        {
+            'user_id': user_id,
+            'media_details_id': dst_id,
+            'source_type': source_type,
+            'source_id': source_id,
+            'created_at': now,
+        }
+        for user_id, source_type, source_id in rows
+    ]
+    if owner_id is not None:
+        values.append(
+            {
+                'user_id': owner_id,
+                'media_details_id': dst_id,
+                'source_type': SourceType.DIRECT.value,
+                'source_id': 0,
+                'created_at': now,
+            }
+        )
+    if values:
+        session.execute(
+            postgresql.insert(MediaAccess)
+            .values(values)
+            .on_conflict_do_nothing(constraint='uq_media_access_user_media_source')
+        )
+
+
+def sync_finish_in_place(
+    media_details_id: int,
+    from_type: MediaType,
+    target: MediaType,
+    *,
+    file_path: str | None = None,
+    file_size: int | None = None,
+    duration: float | None = None,
+) -> InPlaceOutcome:
+    """Turn the row into `target` once its chain has delivered, in one transaction.
+
+    Guarded on the row still being the COMPLETE `from_type` row the chain started on. A
+    `target` row of the URL that is COMPLETE or still running wins: the item's users get
+    access to it instead, and the caller discards what its chain produced. One left behind
+    by a chain that ended (a populate that stood down, a failure, a deletion) only holds the
+    unique key, so it is deleted; its users get the item, unless they skipped or deleted
+    that row, which the ordinary download path likewise deletes without a grant.
+    """
+    with db.sync_session() as session:
+        row = session.execute(
+            select(MediaDetails).where(MediaDetails.id == media_details_id).with_for_update()
+        ).scalar_one_or_none()
+        if row is None or row.media_type != from_type or row.status != TaskStatus.COMPLETE:
+            return InPlaceOutcome.GONE
+
+        other = session.execute(
+            _upsert_lookup_stmt(row.url, target).with_for_update()
+        ).scalar_one_or_none()
+        if other is not None:
+            if other.status == TaskStatus.COMPLETE or _has_running_chain(session, other):
+                _copy_access_rows(session, row.id, other.id, row.owner_id)
+                return InPlaceOutcome.GRANTED
+            if other.status not in _UNWANTED_STATUSES:
+                # Its users asked for this type and never got it: they get the item now.
+                _copy_access_rows(session, other.id, row.id, other.owner_id)
+            session.execute(delete(MediaDetails).where(MediaDetails.id == other.id))
+            session.flush()
+
+        row.media_type = target
+        if file_path is not None:
+            row.file_path = file_path
+            row.file_size_bytes = file_size
+        if duration is not None and row.duration is None:
+            row.duration = duration
+        row.downloaded_at = utc_now()
+        row.dismissed_media_types = [
+            value for value in row.dismissed_media_types if value != target.value
+        ]
+        return InPlaceOutcome.FLIPPED
+
+
+def sync_file_path_in_use(file_path: str) -> bool:
+    with db.sync_session() as session:
+        stmt = sa_select(MediaDetails.id).where(MediaDetails.file_path == file_path)
+        return session.execute(stmt).first() is not None
+
+
+class DowngradeBlocked(Exception):  # noqa: N818 — a refusal the router turns into a 409, not an error
+    """A row of the downgrade's target type is still being worked on, so the two can't merge."""
+
+
+def _dropped_types(row: MediaDetails, target: MediaType, had_blocks: bool) -> list[str]:
+    """The row's dismissed types once it drops to `target`: its own type, and its transcript
+    too when it ends with none."""
+    dropped = {*row.dismissed_media_types, row.media_type.value}
+    if target == MediaType.STREAM and had_blocks:
+        dropped.add(MediaType.TRANSCRIPT.value)
+    return sorted(dropped)
+
+
+def _fold_media_into(session, src: MediaDetails, dst: MediaDetails, *, move_blocks: bool) -> None:
+    """Move what users hung off `src` onto `dst`, then delete `src`.
+
+    Where both rows have something per user, `dst`'s stays: its tags gain `src`'s, its
+    rating is kept, and its resume position yields only to a later one.
+    """
+    now = utc_now()
+    _copy_access_rows(session, src.id, dst.id, src.owner_id)
+    session.execute(
+        postgresql.insert(MediaTag)
+        .from_select(
+            ['user_id', 'media_details_id', 'tag_id', 'created_at'],
+            sa_select(MediaTag.user_id, literal(dst.id), MediaTag.tag_id, literal(now)).where(
+                MediaTag.media_details_id == src.id
+            ),
+        )
+        .on_conflict_do_nothing(constraint='uq_media_tags_user_media_tag')
+    )
+    session.execute(
+        postgresql.insert(MediaRating)
+        .from_select(
+            ['user_id', 'media_details_id', 'rating', 'created_at', 'updated_at'],
+            sa_select(
+                MediaRating.user_id,
+                literal(dst.id),
+                MediaRating.rating,
+                MediaRating.created_at,
+                MediaRating.updated_at,
+            ).where(MediaRating.media_details_id == src.id),
+        )
+        .on_conflict_do_nothing(constraint='uq_media_ratings_user_media')
+    )
+    later = aliased(PlaybackState)
+    session.execute(
+        sa_update(PlaybackState)
+        .where(
+            and_(
+                PlaybackState.media_details_id == dst.id,
+                later.media_details_id == src.id,
+                later.user_id == PlaybackState.user_id,
+                later.last_accessed.is_not(None),
+                or_(
+                    PlaybackState.last_accessed.is_(None),
+                    later.last_accessed > PlaybackState.last_accessed,
+                ),
+            )
+        )
+        .values(playback_position=later.playback_position, last_accessed=later.last_accessed)
+    )
+    session.execute(
+        postgresql.insert(PlaybackState)
+        .from_select(
+            ['user_id', 'media_details_id', 'playback_position', 'last_accessed'],
+            sa_select(
+                PlaybackState.user_id,
+                literal(dst.id),
+                PlaybackState.playback_position,
+                PlaybackState.last_accessed,
+            ).where(PlaybackState.media_details_id == src.id),
+        )
+        .on_conflict_do_nothing(constraint='uq_playback_state_user_media')
+    )
+    for model in (PlaySession, Clip, DownloadJob):
+        session.execute(
+            sa_update(model).where(model.media_details_id == src.id).values(media_details_id=dst.id)
+        )
+    if (
+        move_blocks
+        and not session.execute(
+            sa_select(TranscriptBlock.id).where(TranscriptBlock.media_details_id == dst.id).limit(1)
+        ).first()
+    ):
+        # Embeddings are keyed on the block, so they follow it.
+        session.execute(
+            sa_update(TranscriptBlock)
+            .where(TranscriptBlock.media_details_id == src.id)
+            .values(media_details_id=dst.id)
+        )
+    session.execute(delete(MediaDetails).where(MediaDetails.id == src.id))
+
+
+def _leave_playlists(session, media_details_id: int) -> None:
+    """Take the item out of every playlist, closing up the positions after it.
+
+    Playlists hold only items with a file. A media row is in a playlist at most once
+    (uq_playlist_media), so each playlist closes one gap.
+    """
+    entries = session.execute(
+        sa_select(PlaylistMedia.playlist_id, PlaylistMedia.position).where(
+            PlaylistMedia.media_details_id == media_details_id
+        )
+    ).all()
+    if not entries:
+        return
+    session.execute(delete(PlaylistMedia).where(PlaylistMedia.media_details_id == media_details_id))
+    now = utc_now()
+    for playlist_id, position in entries:
+        session.execute(
+            sa_update(PlaylistMedia)
+            .where(
+                and_(PlaylistMedia.playlist_id == playlist_id, PlaylistMedia.position > position)
+            )
+            .values(position=PlaylistMedia.position - 1)
+        )
+        session.execute(
+            sa_update(Playlist).where(Playlist.id == playlist_id).values(updated_at=now)
+        )
+
+
+def _downgrade_target_row(session, url: str, target: MediaType) -> MediaDetails | None:
+    """The COMPLETE `target` row of the URL a downgrade merges into, if any.
+
+    One still being worked on can't be merged into. Any other (deleted, skipped, failed,
+    cancelled, or never resolved) is only in the way of the unique key, so it goes: merged
+    into, it would take the item out of the library with it.
+    """
+    other = session.execute(_upsert_lookup_stmt(url, target).with_for_update()).scalar_one_or_none()
+    if other is None:
+        return None
+    if _has_running_chain(session, other):
+        raise DowngradeBlocked
+    if other.status == TaskStatus.COMPLETE:
+        return other
+    delete_thumbnail(other.thumbnail_path)
+    session.execute(delete(MediaDetails).where(MediaDetails.id == other.id))
+    session.flush()
+    return None
+
+
+def _downgrade_once(media_details_id: int, target: MediaType) -> tuple[int, list[str]] | None:
+    """One attempt at sync_downgrade_media: (surviving id, files to delete), or None."""
+    moved: tuple[str, str] | None = None
+    try:
+        with db.sync_session() as session:
+            row = session.execute(
+                select(MediaDetails).where(MediaDetails.id == media_details_id).with_for_update()
+            ).scalar_one_or_none()
+            if row is None:
+                return None
+            had_blocks = (
+                session.execute(
+                    sa_select(TranscriptBlock.id)
+                    .where(TranscriptBlock.media_details_id == row.id)
+                    .limit(1)
+                ).first()
+                is not None
+            )
+            dropped = _dropped_types(row, target, had_blocks)
+            doomed = [row.file_path] if row.file_path else []
+            # Here rather than before the call, so a refused downgrade leaves them alone.
+            _leave_playlists(session, row.id)
+
+            other = _downgrade_target_row(session, row.url, target)
+
+            dest = other or row
+            if row.thumbnail_path and (other is None or not other.thumbnail_path):
+                kept = move_thumbnail(row.thumbnail_path, kept_thumbnail_path(row.url, target))
+                if kept:
+                    moved = (row.thumbnail_path, kept)
+                dest.thumbnail_path = kept
+            elif row.thumbnail_path and row.thumbnail_path != dest.thumbnail_path:
+                doomed.append(row.thumbnail_path)
+
+            if other is not None:
+                other.dismissed_media_types = sorted({*other.dismissed_media_types, *dropped})
+                _fold_media_into(session, row, other, move_blocks=target == MediaType.TRANSCRIPT)
+                return other.id, doomed
+
+            if target == MediaType.STREAM:
+                session.execute(
+                    delete(TranscriptBlock).where(TranscriptBlock.media_details_id == row.id)
+                )
+                row.transcript_task_record_id = None
+            row.media_type = target
+            row.file_path = None
+            row.file_size_bytes = None
+            # Its download is done with; linked, it would read as the item's next change.
+            row.download_task_record_id = None
+            row.dismissed_media_types = dropped
+            session.flush()
+            return row.id, doomed
+    except Exception:
+        if moved:
+            move_thumbnail(moved[1], moved[0])
+        raise
+
+
+def sync_downgrade_media(media_details_id: int, target: MediaType) -> int | None:
+    """Turn a row into the lesser `target` type in place: the file and, for a stream, the
+    transcript go; the row, and everything users hung off it, stays.
+
+    When a `target` row of the URL already exists the two merge into it instead (see
+    _fold_media_into), since the key allows one per type; a deleted one is cleared out of
+    the way first, and one still being worked on raises DowngradeBlocked. The thumbnail
+    moves to its kept path, as for any item without a file. Run in a thread.
+
+    Returns:
+        The id of the row the item now is, or None if it no longer exists.
+    """
+    for attempt in range(2):
+        try:
+            result = _downgrade_once(media_details_id, target)
+        except IntegrityError:
+            # A `target` row was inserted under us, past the lock on a row that wasn't
+            # there yet; the second attempt finds it and merges.
+            if attempt:
+                raise
+            logger.info(f'Downgrading media {media_details_id}: a {target.value} row appeared')
+            continue
+        if result is None:
+            return None
+        survivor, doomed = result
+        for path in doomed:
+            delete_file(path, cleanup_sidecars=True)
+        return survivor
+    return None

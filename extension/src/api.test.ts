@@ -43,6 +43,9 @@ describe("request bodies", () => {
     ["AUDIO", false, true, false],
     ["AUDIO", true, true, true],
     ["TRANSCRIPT", false, true, true],
+    ["STREAM", false, false, false],
+    // A stream-only item downloads nothing, so there is nothing to transcribe either.
+    ["STREAM", true, false, false],
   ] as const)("download as %s (transcribe=%s)", (mediaType, transcribe, audioOnly, generate) => {
     expect(
       downloadBody({
@@ -208,7 +211,7 @@ describe("describeError", () => {
       },
     }
     expect(describeError(reply(403, body))).toBe(
-      "Storage limit reached: 10 GB of 10 GB used. Transcript-only downloads don't count toward it."
+      "Storage limit reached: 10 GB of 10 GB used. Transcript-only and stream-only items don't count toward it."
     )
   })
 
@@ -361,7 +364,7 @@ describe("resolveConnection", () => {
     token_name: "laptop",
     token_prefix: "ytdlh_abcdef",
     expires_at: null,
-    app_version: "0.3.0",
+    app_version: "0.4.0",
   }
 
   it("finds the bundled app's API under /api", async () => {
@@ -421,6 +424,25 @@ describe("resolveConnection", () => {
     })
   })
 
+  it.each(["0.3.0", "0.3.9"])("refuses a server with extension tokens that is older (%s)", async (version) => {
+    const { fetchImpl } = routedFetch({
+      "https://h/api/extension/me": jsonResponse(200, { ...identity, app_version: version }),
+    })
+    expect(await resolveConnection(fetchImpl, "https://h", TOKEN)).toEqual({
+      ok: false,
+      message:
+        `This server runs YT-Hoarder ${version}, which is too old for this version of the extension. ` +
+        "Update it to 0.4.0 or later.",
+    })
+  })
+
+  it.each(["0.4.0", "0.10.0", "1.0.0", "unknown"])("accepts server version %s", async (version) => {
+    const { fetchImpl } = routedFetch({
+      "https://h/api/extension/me": jsonResponse(200, { ...identity, app_version: version }),
+    })
+    expect((await resolveConnection(fetchImpl, "https://h", TOKEN)).ok).toBe(true)
+  })
+
   it("names an older server's version", async () => {
     const { fetchImpl, calls } = routedFetch({
       "https://h/extension/me": htmlResponse(200),
@@ -430,7 +452,7 @@ describe("resolveConnection", () => {
     expect(result).toEqual({
       ok: false,
       message:
-        "This server runs YT-Hoarder 0.2.0, which doesn't accept browser-extension tokens. Update it to 0.3.0 or later.",
+        "This server runs YT-Hoarder 0.2.0, which doesn't accept browser-extension tokens. Update it to 0.4.0 or later.",
     })
     const versionCall = calls.find((call) => call.url.endsWith("/ytdl/version"))
     expect(versionCall?.init.headers).not.toHaveProperty("Authorization")
@@ -481,16 +503,16 @@ describe("describeIdentity", () => {
     token_name: "laptop",
     token_prefix: "ytdlh_abcdef",
     expires_at: null,
-    app_version: "0.3.0",
+    app_version: "0.4.0",
   }
 
   it("names the user, token and server version", () => {
-    expect(describeIdentity(identity)).toBe('Connected as kim · token "laptop" · server v0.3.0')
+    expect(describeIdentity(identity)).toBe('Connected as kim · token "laptop" · server v0.4.0')
   })
 
   it("adds the expiry when there is one", () => {
     expect(describeIdentity({ ...identity, expires_at: "2027-01-31T12:00:00" })).toMatch(
-      /^Connected as kim · token "laptop" · server v0\.3\.0 · expires .+$/
+      /^Connected as kim · token "laptop" · server v0\.4\.0 · expires .+$/
     )
   })
 })

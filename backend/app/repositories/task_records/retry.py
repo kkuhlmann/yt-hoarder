@@ -11,6 +11,7 @@ from database import db
 from logger import logger
 from models import MediaDetails, MediaType, TaskRecord, TaskStatus, TaskType
 from progress_publisher import publish_status_change
+from repositories.download_jobs import pick_download_job
 from serializers import (
     download_job_to_dto,
     media_details_to_dto,
@@ -49,7 +50,9 @@ async def mark_downstream_as_cancelled(task_id: str) -> int:
         return modified_count
 
 
-async def _fetch_download_job_serialized(session, task_record_id: int, label: str) -> dict:
+async def _fetch_download_job_serialized(
+    session, task_record_id: int, label: str, media_type: MediaType | None = None
+) -> dict:
     """Fetch the DownloadJob for a download TaskRecord and return serialized data.
 
     Shared by retry and prioritize flows.
@@ -58,6 +61,7 @@ async def _fetch_download_job_serialized(session, task_record_id: int, label: st
         session: Active async database session
         task_record_id: The TaskRecord.id (primary key)
         label: Description for error messages (e.g., 'download task 123')
+        media_type: The record's type, which picks the item's job of that type
 
     Returns:
         Serialized DownloadJob dict ready for dispatch
@@ -78,7 +82,7 @@ async def _fetch_download_job_serialized(session, task_record_id: int, label: st
         msg = f'No DownloadJob found for MediaDetails {media_details.id}'
         raise NotFoundError(msg)
 
-    download_job = media_details.download_jobs[0]
+    download_job = pick_download_job(media_details.download_jobs, media_type)
     download_job_dto = download_job_to_dto(download_job, media_details=media_details)
     return serialize_download_job(download_job_dto)
 
@@ -374,6 +378,11 @@ async def _validate_task_for_retry(session, task_id: str) -> TaskRecord:
         )
         raise InvalidStateError(msg)
 
+    # Its populate job finishes it, so a retry would dispatch a download with nothing to fetch.
+    if task_record.media_type == MediaType.STREAM:
+        msg = 'A stream-only item has nothing to retry. Delete this task and add its URL again.'
+        raise InvalidStateError(msg)
+
     if task_record.upstream_task_ids:
         upstream_stmt = select(TaskRecord).where(
             TaskRecord.task_id.in_(task_record.upstream_task_ids)
@@ -418,7 +427,7 @@ async def _serialize_retry_data(session, task_record: TaskRecord, overwrite: boo
     """
     if task_record.task_type == TaskType.DOWNLOAD:
         serialized_data = await _fetch_download_job_serialized(
-            session, task_record.id, f'download task {task_record.task_id}'
+            session, task_record.id, f'download task {task_record.task_id}', task_record.media_type
         )
         if overwrite:
             serialized_data['overwrite'] = True
@@ -429,6 +438,8 @@ async def _serialize_retry_data(session, task_record: TaskRecord, overwrite: boo
         )
         if overwrite:
             serialized_data['force_recompute'] = True
+        else:
+            serialized_data['fetch_captions'] = True
 
     elif task_record.task_type == TaskType.SPRITE_GENERATION:
         serialized_data = await _fetch_sprites_task_serialized(session, task_record)
@@ -618,7 +629,8 @@ def _transcript_only_unstaged(task_record: TaskRecord, serialized_data: dict) ->
     if task_record.task_type != TaskType.TRANSCRIPT_GENERATION:
         return False
     url = serialized_data.get('url')
-    if serialized_data.get('media_type') != MediaType.TRANSCRIPT or not url:
+    # A stream-only item being indexed in place carries its own, STREAM, row.
+    if serialized_data.get('media_type') not in (MediaType.TRANSCRIPT, MediaType.STREAM) or not url:
         return False
     return not (find_staged_audio(url) or find_subtitle_file(transcript_staging_base(url)))
 
@@ -642,7 +654,10 @@ async def _retry_transcript_only_from_download(session, transcript_record: TaskR
         raise InvalidStateError(msg)
 
     download_data = await _fetch_download_job_serialized(
-        session, download_record.id, f'download task {download_record.task_id}'
+        session,
+        download_record.id,
+        f'download task {download_record.task_id}',
+        download_record.media_type,
     )
     _, new_download_id = await _cancel_and_reassign_task_id(download_record)
     _reset_task_for_requeue(download_record, 'Retrying task')

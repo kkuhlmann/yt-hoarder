@@ -65,6 +65,7 @@ export function VideoPlayer({
   queue,
   autoAdvance,
   history,
+  className,
 }: {
   id: number
   startTime?: number
@@ -79,6 +80,7 @@ export function VideoPlayer({
   autoAdvance?: AutoAdvance
   /** Record plays in the user's history; see useMediaElement. */
   history?: PlayContext
+  className?: string
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -247,7 +249,10 @@ export function VideoPlayer({
   return (
     <div
       ref={containerRef}
-      className="relative w-full max-w-4xl mx-auto bg-black rounded-lg overflow-hidden border border-border shadow-lg"
+      className={cn(
+        "relative w-full max-w-4xl mx-auto bg-black rounded-lg overflow-hidden border border-border shadow-lg",
+        className,
+      )}
       onMouseMove={resetControlsTimeout}
       onMouseLeave={() => isPlaying && setShowControls(false)}
     >

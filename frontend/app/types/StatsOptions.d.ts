@@ -88,7 +88,7 @@ export interface MostReplayed {
   title: string
   channel: string
   media_type: string
-  access_count: number
+  plays: number
   duration: number | null
 }
 

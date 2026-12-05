@@ -13,7 +13,7 @@ import { useView } from "@/app/context/ViewContext"
 import axios from "axios"
 import { apiUrl, fetchPage, searchParam } from "@/app/lib/api"
 import { mediaApi } from "@/app/lib/mediaApi"
-import { scopeParams } from "@/app/lib/mediaScope"
+import { ALL_SCOPE, scopeParams } from "@/app/lib/mediaScope"
 import { groupFilterParams } from "@/app/lib/groupFilter"
 import { parseDeepLink, stripDeepLink, type DeepLink } from "@/app/lib/deepLink"
 import { fetchOfflineLibrary, fetchOfflineStats } from "@/app/lib/offlineLibrary"
@@ -53,11 +53,9 @@ import {
   DocumentTextIcon,
 } from "@heroicons/react/20/solid"
 
-const INITIAL_SUBSCRIPTION_OPTIONS = {
-  audio_only: false,
+const INITIAL_SUBSCRIPTION_OPTIONS: SubscriptionOptionsType = {
+  mode: "VIDEO",
   overwrite: false,
-  transcript_only: false,
-  media_type: "0",
   url: "",
   generate_transcript: false,
   download_quality: "BEST",
@@ -101,10 +99,10 @@ export default function HomePage() {
   const [semanticSearch, setSemanticSearch] = useState("")
   const [semanticWeight, setSemanticWeight] = useState(1.0)
   const [subscriptionSearch, setSubscriptionSearch] = useState("")
-  const [mediaStatus, setMediaStatus] = useState("COMPLETE")
+  const [mediaStatus, setMediaStatus] = useState<string>(ALL_SCOPE)
   const { view, setView } = useView()
   // Plays from the Stats page reuse the deep-link path, which already knows how to open
-  // audio, video and transcript-only items alike.
+  // audio, video, transcript-only and stream-only items alike.
   const playFromStats = useCallback(
     (mediaId: number) => {
       setDeepLink({ mediaId, seconds: 0 })

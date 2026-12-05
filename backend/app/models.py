@@ -15,6 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects import postgresql
 from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
@@ -38,11 +39,36 @@ class MediaType(str, Enum):
     # ix_task_records_active_unique, the subscription filter) already includes media_type, so it
     # never blocks a later real AUDIO/VIDEO download of the same URL.
     TRANSCRIPT = 'TRANSCRIPT'
+    # Kept only as metadata and a thumbnail, watched through the YouTube embed: no file, no
+    # transcript, no sprites. A type for the same dedup reason as TRANSCRIPT.
+    STREAM = 'STREAM'
 
 
-# What the library lists. TRANSCRIPT rows are reachable only through the Transcripts view,
-# search and MCP.
+# The Downloads view: media with a kept file. Every other type is reached through its own view,
+# the All view, search or MCP.
 LIBRARY_MEDIA_TYPES = (MediaType.AUDIO, MediaType.VIDEO)
+NO_FILE_MEDIA_TYPES = (MediaType.TRANSCRIPT, MediaType.STREAM)
+# A STREAM row is hidden once its viewer has any of these, COMPLETE, for the same URL.
+STREAM_SUPERSEDING_TYPES = (MediaType.AUDIO, MediaType.VIDEO, MediaType.TRANSCRIPT)
+
+# What an owner's request for a type may turn one of their no-file rows into, in place, and
+# which row it prefers: a transcript-only row keeps its transcript when it becomes media.
+IN_PLACE_SOURCES = {
+    MediaType.TRANSCRIPT: (MediaType.STREAM,),
+    MediaType.AUDIO: (MediaType.TRANSCRIPT, MediaType.STREAM),
+    MediaType.VIDEO: (MediaType.TRANSCRIPT, MediaType.STREAM),
+}
+
+
+def is_in_place(job_type, row_type) -> bool:
+    """Whether a `job_type` job carrying a `row_type` row changes that row's type in place.
+
+    A chain is recognised by this mismatch alone, so the payloads startup recovery and retry
+    rebuild from the database carry it without anything else being stored.
+    """
+    if job_type is None or row_type is None:
+        return False
+    return MediaType(row_type) in IN_PLACE_SOURCES.get(MediaType(job_type), ())
 
 
 class JobType(str, Enum):
@@ -270,6 +296,15 @@ class MediaDetails(SQLModel, table=True):
 
     # Owner (nullable for backward compatibility — NULL means pre-multi-user data)
     owner_id: int | None = Field(default=None, foreign_key='users.id', ondelete='SET NULL')
+
+    # MediaType values the owner removed by downgrading this item. A subscription job asking
+    # for one of them again is dropped, or the next tick would undo the downgrade; a direct
+    # request is not, and changing the item back clears the type. Deliberately not upserted,
+    # so a populate re-run never resets it.
+    dismissed_media_types: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(postgresql.ARRAY(String), nullable=False, default=list),
+    )
 
     transcript_blocks: list['TranscriptBlock'] = Relationship(
         back_populates='media_details',
@@ -795,8 +830,7 @@ class MediaRating(SQLModel, table=True):
 class PlaybackState(SQLModel, table=True):
     """Per-user playback state for media items.
 
-    Each user gets independent playback position, last_accessed, and access_count
-    per media item. This replaces the old fields that lived directly on MediaDetails,
+    Each user gets independent playback position and last_accessed per media item. This replaces the old fields that lived directly on MediaDetails,
     which caused all users sharing a media item to share the same playback position.
     """
 
@@ -812,7 +846,6 @@ class PlaybackState(SQLModel, table=True):
     media_details_id: int = Field(foreign_key='media_details.id', ondelete='CASCADE')
     playback_position: float | None = None
     last_accessed: datetime | None = None
-    access_count: int = Field(default=0)
 
 
 class PlaySession(SQLModel, table=True):
@@ -824,7 +857,10 @@ class PlaySession(SQLModel, table=True):
     outlives a hard delete (media id goes NULL) or a revoked share.
 
     `imported` rows were seeded from `playback_state` when history was introduced: they mark
-    that an item was played, and when it last was, but carry no listening time at all.
+    that an item was played, and when it last was, but carry no listening time at all. Such a
+    row stands for `plays` plays (the item's open count before history existed); every other
+    row is one play. Per-item and all-time play totals sum `plays`; per-day figures count rows,
+    since an imported row has only the one date.
     """
 
     __tablename__ = 'play_sessions'
@@ -861,6 +897,7 @@ class PlaySession(SQLModel, table=True):
     device: str | None = Field(default=None, max_length=10)
     offline: bool = Field(default=False)
     imported: bool = Field(default=False)
+    plays: int = Field(default=1)
 
 
 # Default settings values - used for reset functionality

@@ -212,11 +212,13 @@ describe("options", () => {
     expect(visible("download-video-quality-row")).toBe(false)
     expect(visible("download-audio-quality-row")).toBe(true)
 
-    choose("download-mode", "TRANSCRIPT")
-    expect(visible("download-quality")).toBe(false)
-    expect(visible("download-video-quality-row")).toBe(false)
-    expect(visible("download-audio-quality-row")).toBe(false)
-    expect(visible("download-transcribe-row")).toBe(false)
+    for (const mode of ["TRANSCRIPT", "STREAM"]) {
+      choose("download-mode", mode)
+      expect(visible("download-quality")).toBe(false)
+      expect(visible("download-video-quality-row")).toBe(false)
+      expect(visible("download-audio-quality-row")).toBe(false)
+      expect(visible("download-transcribe-row")).toBe(false)
+    }
   })
 
   it("offers Overwrite on downloads only", async () => {

@@ -21,6 +21,7 @@ from logger import logger
 from models import MediaDetails, TaskRecord, TaskStatus, TaskType, utc_now
 from progress_publisher import publish_status_change
 from repositories import task_records as tr_repo
+from repositories.download_jobs import pick_download_job
 from serializers import (
     download_job_to_dto,
     media_details_to_dto,
@@ -65,7 +66,8 @@ def load_download_payload(record: TaskRecord) -> dict | None:
         media_details = session.execute(stmt).unique().scalar_one_or_none()
         if not media_details or not media_details.download_jobs:
             return None
-        dto = download_job_to_dto(media_details.download_jobs[0], media_details=media_details)
+        job = pick_download_job(media_details.download_jobs, record.media_type)
+        dto = download_job_to_dto(job, media_details=media_details)
         return serialize_download_job(dto)
 
 

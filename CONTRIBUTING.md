@@ -108,7 +108,7 @@ npm run typecheck && npm run lint && npm run build && npm run lint:firefox   # o
 Frontend tests use [Vitest](https://vitest.dev/) and are co-located next to their source as
 `*.test.ts` / `*.test.tsx`. The default environment is `node`; a test that touches the DOM opts in
 per-file with a `// @vitest-environment jsdom` docblock on its first line. See
-[`.claude/rules/frontend.md`](.claude/rules/frontend.md) for the rest of the conventions.
+[`.claude/rules/frontend-testing.md`](.claude/rules/frontend-testing.md) for the rest of the conventions.
 
 ## Code style
 

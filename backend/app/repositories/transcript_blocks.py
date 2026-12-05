@@ -3,7 +3,7 @@ from sqlmodel import select
 
 from database import db
 from logger import logger
-from models import TranscriptBlock
+from models import MediaDetails, MediaType, TranscriptBlock
 
 # --- Async functions for FastAPI ---
 
@@ -191,3 +191,67 @@ def sync_replace_transcript_blocks_with_embeddings(
             f'for media_details.id: {media_details_id}'
         )
         return inserted_ids
+
+
+def sync_adopt_transcript_only_blocks(media_details_id: int, url: str) -> int:
+    """Copy the transcript of the URL's transcript-only row onto a downloaded row.
+
+    Downloading a transcript-only item must not transcribe it again, yet the transcript-only
+    row only steps aside once the downloaded row has blocks of its own (`_supersedes`), so
+    they are copied, embeddings included. A row that already has blocks is left alone.
+
+    Returns:
+        Number of blocks copied (0 when there was nothing to copy or no need)
+    """
+    if not media_details_id or sync_has_transcript_blocks(media_details_id):
+        return 0
+    with db.sync_session() as session:
+        source_id = session.execute(
+            select(MediaDetails.id)
+            .where(
+                MediaDetails.url == url,
+                MediaDetails.media_type == MediaType.TRANSCRIPT,
+                MediaDetails.id != media_details_id,
+                select(TranscriptBlock.id)
+                .where(TranscriptBlock.media_details_id == MediaDetails.id)
+                .exists(),
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        if source_id is None:
+            return 0
+        # New ids are drawn up front so each embedding can follow its block; all three
+        # steps are one statement, so the foreign key is checked once both rows exist.
+        copied = session.execute(
+            text("""
+                WITH src AS (
+                    SELECT id AS old_id,
+                           nextval(pg_get_serial_sequence('transcript_blocks', 'id')) AS new_id,
+                           start_time, end_time, text, transcript_model, embedding_model
+                    FROM transcript_blocks
+                    WHERE media_details_id = :source_id
+                ),
+                blocks AS (
+                    INSERT INTO transcript_blocks (
+                        id, start_time, end_time, text, transcript_model, embedding_model,
+                        media_details_id
+                    )
+                    SELECT new_id, start_time, end_time, text, transcript_model,
+                           embedding_model, :target_id
+                    FROM src
+                    RETURNING id
+                ),
+                embeddings AS (
+                    INSERT INTO transcript_embeddings (transcript_block_id, embedding)
+                    SELECT src.new_id, e.embedding
+                    FROM src JOIN transcript_embeddings e ON e.transcript_block_id = src.old_id
+                )
+                SELECT count(*) FROM blocks
+            """),
+            {'source_id': source_id, 'target_id': media_details_id},
+        ).scalar_one()
+    logger.info(
+        f'Copied {copied} transcript blocks from transcript-only media_details.id {source_id} '
+        f'to media_details.id {media_details_id}'
+    )
+    return copied

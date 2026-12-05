@@ -39,6 +39,7 @@ from schemas import (
     TagSetRequest,
 )
 from serializers import media_details_to_dto, serialize_media_details
+from services import in_place
 from services.embeddings import OnnxEmbedder
 from services.transcript import get_hybrid_search_results
 from utils import get_model
@@ -48,12 +49,15 @@ from ytdlp.urls import youtube_video_id
 router = APIRouter()
 
 
-def _media_types_filter(media_type: MediaType | None, has_transcript: bool) -> list | None:
+def _media_types_filter(
+    media_type: MediaType | None, has_transcript: bool, all_types: bool
+) -> list | None:
     """The library lists only AUDIO/VIDEO unless a type is asked for by name. The
-    Transcripts view (has_transcript) spans every type, as the transcript search does."""
+    Transcripts view (has_transcript) spans every type, as the transcript search does,
+    and so does the All view (all_types)."""
     if media_type is not None:
         return [media_type]
-    if has_transcript:
+    if has_transcript or all_types:
         return None
     return list(LIBRARY_MEDIA_TYPES)
 
@@ -78,13 +82,14 @@ async def get_media_stats(
     status: str | None = None,
     media_type: MediaType | None = None,
     has_transcript: bool = False,
+    all_types: bool = False,
     effective_user_id: int | None = Depends(get_effective_user_id),
 ):
     """Get media library statistics, optionally filtered by search and status.
 
-    Counts only audio and video unless `media_type` names a type. `has_transcript=true`
-    counts the Transcripts view instead: everything with a transcript, of any type and
-    status, including transcript-only items.
+    Counts only audio and video unless `media_type` names a type, or `all_types=true`
+    asks for every type. `has_transcript=true` counts the Transcripts view instead:
+    everything with a transcript, of any type and status, including transcript-only items.
 
     Returns counts for:
     - total_downloads: count of matching MediaDetails
@@ -95,7 +100,7 @@ async def get_media_stats(
         search=search,
         status=status,
         user_id=effective_user_id,
-        media_types=_media_types_filter(media_type, has_transcript),
+        media_types=_media_types_filter(media_type, has_transcript, all_types),
         has_transcript=has_transcript,
     )
     return MediaStats(**stats)
@@ -128,6 +133,7 @@ async def get_media_groups_endpoint(
     page_size: int = 60,
     media_type: MediaType | None = None,
     has_transcript: bool = False,
+    all_types: bool = False,
     never_played: bool = False,
     tz: str = Depends(checked_tz),
     user_id: int = Depends(get_required_user_id),
@@ -139,7 +145,8 @@ async def get_media_groups_endpoint(
     use level ('year' | 'month'); 'month' requires parent=<year>. 'watched' groups by when
     *you* played each item, in `tz`, and has a third level, 'day', with
     parent=<year>-<month>. Respects the same search/tag/rating/access/type filters as the
-    media list endpoint, including `has_transcript=true` for the Transcripts view's folders.
+    media list endpoint, including `has_transcript=true` for the Transcripts view's folders
+    and `all_types=true` for the All view's.
     """
 
     parsed_tag_ids = _parse_tag_ids(tag_ids)
@@ -157,7 +164,7 @@ async def get_media_groups_endpoint(
             rating_user_id=user_id,
             page=page,
             page_size=page_size,
-            media_types=_media_types_filter(media_type, has_transcript),
+            media_types=_media_types_filter(media_type, has_transcript, all_types),
             has_transcript=has_transcript,
             tz=tz,
             never_played=never_played,
@@ -180,7 +187,6 @@ async def get_one_media_details(
     ps = await ps_repo.get_playback_state(user_id, id)
     result['playback_position'] = ps.playback_position if ps else None
     result['last_accessed'] = ps.last_accessed.isoformat() if ps and ps.last_accessed else None
-    result['access_count'] = ps.access_count if ps else 0
     result['play_count'] = await history_repo.get_play_count(user_id, id)
 
     ratings = await ratings_repo.get_ratings_for_media_ids(user_id, [id])
@@ -205,12 +211,14 @@ async def get_media_transcript(
     `media.playable` says whether the app holds a file it can stream from
     `/media/{id}`; when it doesn't (transcript-only items, deleted media that kept its
     transcript), `youtube_id` is the video to embed instead, or null for a source that
-    isn't YouTube. `media.rating`, `media.access_count`, `media.play_count` (plays in the
-    caller's history) and `media.playback_position` (where the caller left off, null if
-    never played) are the caller's own.
+    isn't YouTube. `media.rating`, `media.play_count` (plays in the caller's history) and
+    `media.playback_position` (where the caller left off, null if never played) are the
+    caller's own.
     `media.transcript_task_status` / `transcript_task_progress` describe the latest
     transcription job, null if none ran; with `owner_id` they say whether the caller may
     start one (owner or admin, via `POST /media-details/transcripts/{id}/create`).
+    `media.upgrade_task` is the download turning an item with no file into audio or video,
+    null when there is none: `{status, progress, media_type, task_id, record_id}`.
     `blocks` are in playback order, times in seconds.
     """
     blocks = await tb_repo.get_all_blocks(media_details.id)
@@ -219,6 +227,11 @@ async def get_media_transcript(
     transcript_task = (
         await tr_repo.get_task_by_id(media_details.transcript_task_record_id)
         if media_details.transcript_task_record_id
+        else None
+    )
+    download_task = (
+        await tr_repo.get_task_by_id(media_details.download_task_record_id)
+        if media_details.download_task_record_id
         else None
     )
     playable = md_repo.has_playable_file(media_details)
@@ -235,7 +248,6 @@ async def get_media_transcript(
             'thumbnail_path': media_details.thumbnail_path,
             'playable': playable,
             'rating': ratings.get(media_details.id),
-            'access_count': playback.access_count if playback else 0,
             'play_count': await history_repo.get_play_count(user_id, media_details.id),
             'playback_position': playback.playback_position if playback else None,
             'owner_id': media_details.owner_id,
@@ -243,6 +255,7 @@ async def get_media_transcript(
             'transcript_task_progress': (
                 transcript_task.percent_complete if transcript_task else None
             ),
+            'upgrade_task': md_repo.upgrade_task_info(media_details, download_task),
         },
         'youtube_id': youtube_video_id(media_details.url),
         'blocks': [
@@ -276,6 +289,7 @@ async def get_all_media_details(
     never_played: bool = False,
     media_type: MediaType | None = None,
     has_transcript: bool = False,
+    all_types: bool = False,
     tz: str = Depends(checked_tz),
     user_id: int = Depends(get_required_user_id),
     effective_user_id: int | None = Depends(get_effective_user_id),
@@ -283,7 +297,9 @@ async def get_all_media_details(
     """List media the caller can see, filtered and paginated.
 
     Lists audio and video only, unless `media_type` names a type (`TRANSCRIPT` for
-    transcript-only items). `has_transcript=true` is the Transcripts view: every item
+    transcript-only items, `STREAM` for stream-only ones) or `all_types=true` asks for every
+    type. A transcript-only or stream-only item the caller has replaced with fuller media of
+    the same URL is left out. `has_transcript=true` is the Transcripts view: every item
     with a transcript, of any type and any status, including deleted media whose
     transcript was kept; each row then carries `transcript_block_count`.
 
@@ -320,7 +336,7 @@ async def get_all_media_details(
         date_day=date_day,
         tz=tz,
         never_played=never_played,
-        media_types=_media_types_filter(media_type, has_transcript),
+        media_types=_media_types_filter(media_type, has_transcript, all_types),
         has_transcript=has_transcript,
     )
 
@@ -346,18 +362,6 @@ async def update_playback_state(
         dt = update_data['last_accessed']
         if dt.tzinfo is not None:
             update_data['last_accessed'] = dt.astimezone(UTC).replace(tzinfo=None)
-
-        # Debounced access_count increment: only count once per play session.
-        # The player PATCHes every 5s, so we only increment when the previous
-        # last_accessed is None or more than 60 seconds old.
-        existing_ps = await ps_repo.get_playback_state(user_id, id)
-        existing_last = existing_ps.last_accessed if existing_ps else None
-        if (
-            existing_last is None
-            or (update_data['last_accessed'] - existing_last).total_seconds() > 60
-        ):
-            existing_count = existing_ps.access_count if existing_ps else 0
-            update_data['access_count'] = existing_count + 1
 
     return await ps_repo.upsert_playback_state(user_id, id, update_data)
 
@@ -418,7 +422,7 @@ async def semantic_search(
 async def create_transcript(
     request: Request, id: int, user_id: int = Depends(get_required_user_id)
 ):
-    # Owner-only: generating a transcript enqueues a CPU-heavy Whisper job and mutates
+    # Owner-only: generating a transcript can enqueue a CPU-heavy Whisper job and mutates
     # the media record (transcript_task_record_id). Kept symmetric with the owner-only
     # delete_transcripts endpoint so a shared/read-only user can't drive either side.
     md = await get_entity_or_404(
@@ -429,6 +433,11 @@ async def create_transcript(
             ma_repo.check_media_owner_or_raise, user_id, is_admin=request.state.is_admin
         ),
     )
+
+    if md.media_type == MediaType.STREAM:
+        # Nothing to transcribe here: the item becomes transcript-only in place, its
+        # captions or audio fetched like a transcript-only download's.
+        return await in_place.index_stream_in_place(md, user_id)
 
     if md.media_type == MediaType.TRANSCRIPT and not md.file_path:
         # Its captions or audio were deleted once it was indexed; there is nothing here
@@ -498,7 +507,7 @@ async def create_transcript(
     await orch.submit(
         JobSpec(
             job_name=TRANSCRIPT_JOB,
-            args=(serialize_media_details(md_dto),),
+            args=({**serialize_media_details(md_dto), 'fetch_captions': True},),
             task_id=transcript_task_id,
             priority=DIRECT_DOWNLOAD_PRIORITY,
             user_id=user_id,
@@ -532,22 +541,16 @@ async def _attempt_ownership_transfer(media_id: int, owner_id: int) -> bool:
     return True
 
 
-async def _handle_soft_delete_cascade(media_id: int, keep_transcripts: bool) -> None:
+async def _handle_soft_delete_cascade(media_id: int) -> None:
     """Soft delete a media record with full cascade: transcripts, playlists, access rows.
 
-    A thumbnail lives as long as the media file or the transcript does, so it is kept
-    only when a transcript actually stays behind.
+    Keeping part of an item is a downgrade instead (services.in_place.downgrade), so this
+    leaves nothing behind but the DELETED row.
     """
-    keep_thumbnail = keep_transcripts and await tb_repo.has_transcript_blocks(media_id)
-    if not keep_transcripts:
-        transcript_delete_count = await tb_repo.delete_transcript_block_by_media_details_id(
-            media_id
-        )
-        logger.info(
-            f'Deleted {transcript_delete_count} transcript_blocks for media_details_id: {media_id}'
-        )
-    else:
-        logger.info(f'Keeping transcript blocks for media_details_id: {media_id}')
+    transcript_delete_count = await tb_repo.delete_transcript_block_by_media_details_id(media_id)
+    logger.info(
+        f'Deleted {transcript_delete_count} transcript_blocks for media_details_id: {media_id}'
+    )
 
     playlist_remove_count = await playlists_repo.remove_media_from_all_playlists(media_id)
     if playlist_remove_count > 0:
@@ -563,9 +566,7 @@ async def _handle_soft_delete_cascade(media_id: int, keep_transcripts: bool) -> 
     if tag_cleanup_count > 0:
         logger.info(f'Cleaned up {tag_cleanup_count} media_tag rows for media {media_id}')
 
-    md_modified_count = await md_repo.soft_delete_media_details_by_id(
-        media_id, keep_thumbnail=keep_thumbnail
-    )
+    md_modified_count = await md_repo.soft_delete_media_details_by_id(media_id)
     if md_modified_count > 0:
         logger.info(f'Soft deleted MediaDetails with id: {media_id}')
         return
@@ -576,24 +577,36 @@ async def _handle_soft_delete_cascade(media_id: int, keep_transcripts: bool) -> 
     )
 
 
+def _keep_choice(keep: MediaType | None, keep_transcripts: bool) -> MediaType | None:
+    """`keep_transcripts=true` is the older spelling of `keep=TRANSCRIPT`."""
+    if keep is None and keep_transcripts:
+        return MediaType.TRANSCRIPT
+    return keep
+
+
 async def _delete_one_media(
-    media_id: int, user_id: int, is_admin: bool, keep_transcripts: bool
+    media_id: int, user_id: int, is_admin: bool, keep: MediaType | None
 ) -> str:
     """Apply the single-item delete decision tree to one media id.
 
-    Returns an outcome: 'deleted' | 'transferred' | 'access_removed' | 'forbidden'
-    | 'not_found'. Shared by the single-item and bulk delete endpoints so behavior
-    stays identical.
+    Returns an outcome: 'deleted' | 'downgraded' | 'kept' | 'transferred' |
+    'access_removed' | 'forbidden' | 'not_found'. Shared by the single-item and bulk
+    delete endpoints so behavior stays identical.
     """
     media = await md_repo.get_media_details_by_id(media_id)
     if media is None:
         return 'not_found'
-    if media.media_type == MediaType.TRANSCRIPT:
-        # The transcript is all a transcript-only item is. Kept, the DELETED row would
-        # still be listed in the Transcripts view and found by search.
-        keep_transcripts = False
 
     is_owner = media.owner_id == user_id
+
+    if (is_owner or is_admin) and keep is not None and media.status == TaskStatus.COMPLETE:
+        # Keeping part of an item downgrades it for everyone who has it, rather than
+        # handing the whole of it to another user as a delete would.
+        target = await in_place.downgrade_target(media, keep)
+        if target is None:
+            return 'kept'
+        await in_place.downgrade(media, target)
+        return 'downgraded'
 
     if is_owner or is_admin:
         # Only check for transfer when the OWNER deletes their own media.
@@ -604,7 +617,7 @@ async def _delete_one_media(
             and await _attempt_ownership_transfer(media_id, media.owner_id)
         ):
             return 'transferred'
-        await _handle_soft_delete_cascade(media_id, keep_transcripts)
+        await _handle_soft_delete_cascade(media_id)
         return 'deleted'
 
     has_direct = await ma_repo.has_direct_access(user_id, media_id)
@@ -631,8 +644,11 @@ async def bulk_delete_media_details(
     """Delete multiple media items, applying the same per-item ownership/access rules
     as the single-item endpoint. Continues past per-item failures and reports counts."""
     is_admin = request.state.is_admin
+    keep = _keep_choice(bulk_req.keep, bulk_req.keep_transcripts)
     counts = {
         'deleted': 0,
+        'downgraded': 0,
+        'kept': 0,
         'transferred': 0,
         'access_removed': 0,
         'forbidden': 0,
@@ -641,9 +657,7 @@ async def bulk_delete_media_details(
     errors: list[dict] = []
     for media_id in bulk_req.media_details_ids:
         try:
-            outcome = await _delete_one_media(
-                media_id, user_id, is_admin, bulk_req.keep_transcripts
-            )
+            outcome = await _delete_one_media(media_id, user_id, is_admin, keep)
             counts[outcome] += 1
         except Exception as exc:  # one bad item must not abort the batch
             logger.exception(f'Bulk delete failed for media {media_id}')
@@ -659,17 +673,26 @@ async def bulk_delete_media_details(
 async def delete_media_details(
     request: Request,
     id: int,
+    keep: MediaType | None = None,
     keep_transcripts: bool = False,
     user_id: int = Depends(get_required_user_id),
 ):
     """
     Delete behavior depends on who is deleting:
 
-    - **Owner or admin**: Soft delete the actual record (file + optional transcripts + mark DELETED)
+    - **Owner or admin** with `keep`: the item stays, for everyone who has it, as the lesser
+      type named. `keep=TRANSCRIPT` removes the file and keeps the transcript (an item with
+      none is kept for streaming instead); `keep=STREAM` removes the file and the transcript
+      and keeps it to watch through YouTube. When the item already is no more than that,
+      nothing changes. `keep_transcripts=true` means `keep=TRANSCRIPT`.
+    - **Owner or admin** otherwise: Soft delete the actual record (file + transcripts + mark
+      DELETED), first handing it to another user who has it when the owner deletes it
     - **Non-owner with direct access**: Remove only their SourceType.DIRECT MediaAccess row
     - **Non-owner with only playlist/subscription access**: Return 403 (must remove at parent scope)
     """
-    outcome = await _delete_one_media(id, user_id, request.state.is_admin, keep_transcripts)
+    outcome = await _delete_one_media(
+        id, user_id, request.state.is_admin, _keep_choice(keep, keep_transcripts)
+    )
     if outcome == 'not_found':
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -742,6 +765,18 @@ async def delete_transcripts_for_media(
             ma_repo.check_media_owner_or_raise, user_id, is_admin=request.state.is_admin
         ),
     )
+    if md.media_type == MediaType.STREAM:
+        return await in_place.cancel_stream_indexing(md)
+    if md.media_type == MediaType.TRANSCRIPT and md.status == TaskStatus.COMPLETE:
+        # A transcript-only item without its transcript is still a video to watch.
+        survivor = await in_place.downgrade(md, MediaType.STREAM)
+        return {
+            'blocks_deleted': None,
+            'task_cancelled': False,
+            'downstream_tasks_cancelled': 0,
+            'demoted': True,
+            'media_details_id': survivor,
+        }
 
     cancellable_statuses = {
         TaskStatus.QUEUED,

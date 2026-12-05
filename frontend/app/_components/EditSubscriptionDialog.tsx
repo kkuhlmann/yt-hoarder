@@ -17,6 +17,7 @@ import toast from "react-hot-toast"
 import { apiUrl } from "@/app/lib/api"
 import { TrashIcon } from "@heroicons/react/24/outline"
 import { ConfirmDialog, ConfirmDetailGrid } from "./ConfirmDialog"
+import { NO_FILE_TYPE_LABELS, isNoFileType } from "@/app/lib/mediaScope"
 import {
   QUALITY_OPTIONS,
   AUDIO_QUALITY_OPTIONS,
@@ -47,7 +48,9 @@ export function EditSubscriptionDialog({
   const [focusSubscription, setFocusSubscription] =
     useState<SubscriptionType>(DEFAULT_SUBSCRIPTION)
   const [isLoading, setIsLoading] = useState(true)
-  const transcriptOnly = focusSubscription.media_type === "TRANSCRIPT"
+  // A transcript-only or stream-only subscription keeps no media, so it has no media
+  // options, and its mode is fixed (the server ignores edits to them).
+  const fixedMode = isNoFileType(focusSubscription.media_type)
 
   const handleOpenConfirmation = () => {
     setOpenConfirmation(!openConfirmation)
@@ -202,13 +205,15 @@ export function EditSubscriptionDialog({
               </div>
 
               <div className="space-y-3">
-                {transcriptOnly && (
+                {fixedMode && (
                   <p className="text-sm text-text-muted">
-                    Transcript only: indexes each video&apos;s transcript without keeping the
-                    media. The mode is fixed once the subscription exists.
+                    {focusSubscription.media_type === "STREAM"
+                      ? "Stream only: adds each video to your library to watch through YouTube, without downloading it."
+                      : "Transcript only: indexes each video’s transcript without keeping the media."}{" "}
+                    The mode is fixed once the subscription exists.
                   </p>
                 )}
-                {!transcriptOnly && (
+                {!fixedMode && (
                   <div className="flex items-center gap-3">
                     <Checkbox
                       id="audio_only_edit"
@@ -242,7 +247,7 @@ export function EditSubscriptionDialog({
                   </label>
                 </div>
 
-                {!transcriptOnly && (
+                {!fixedMode && (
                   <div className="flex items-center gap-3">
                     <Checkbox
                       id="generate_transcript_edit"
@@ -261,7 +266,7 @@ export function EditSubscriptionDialog({
                 )}
               </div>
 
-              {!transcriptOnly && !focusSubscription.audio_only && (
+              {!fixedMode && !focusSubscription.audio_only && (
                 <div className="space-y-1">
                   <label
                     htmlFor="download_quality_edit"
@@ -288,7 +293,7 @@ export function EditSubscriptionDialog({
                   </select>
                 </div>
               )}
-              {!transcriptOnly && focusSubscription.audio_only && (
+              {!fixedMode && focusSubscription.audio_only && (
                 <div className="space-y-1">
                   <label
                     htmlFor="audio_quality_edit"
@@ -351,7 +356,11 @@ export function EditSubscriptionDialog({
                 valueClassName: "text-text-primary truncate",
               },
               { label: "Channel:", value: focusSubscription.channel },
-              { label: "Type:", value: focusSubscription.media_type },
+              {
+                label: "Type:",
+                value:
+                  NO_FILE_TYPE_LABELS[focusSubscription.media_type] ?? focusSubscription.media_type,
+              },
               { label: "Filter:", value: focusSubscription.string_match || "None" },
             ]}
           />

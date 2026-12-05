@@ -29,7 +29,6 @@ const doc = (
     thumbnail_path: null,
     playable: false,
     rating: null,
-    access_count: 0,
     play_count: 0,
     playback_position: null,
     owner_id: 1,
@@ -48,6 +47,7 @@ describe("pageKindFor", () => {
     // A search hit carries no file_path; a COMPLETE library row has a file.
     [{ media_type: "VIDEO", status: "COMPLETE" }, "video"],
     [{ media_type: "TRANSCRIPT", status: "COMPLETE" }, "embed"],
+    [{ media_type: "STREAM", status: "COMPLETE" }, "embed"],
     [{ media_type: "VIDEO", status: "DELETED" }, "embed"],
     [{ media_type: "AUDIO", status: "COMPLETE", file_path: null }, "embed"],
   ])("opens %o on the %s page", (media, kind) => {
@@ -80,6 +80,14 @@ describe("transcriptButtonState", () => {
 
   it("offers nothing without a file to transcribe", () => {
     expect(transcriptButtonState(doc({ playable: false }), owner, false)).toBe("none")
+  })
+
+  it("offers the owner of a stream-only item to index it in place", () => {
+    expect(transcriptButtonState(doc({ media_type: "STREAM" }), owner, false)).toBe("generate")
+  })
+
+  it("offers no one else a stream-only item's transcript", () => {
+    expect(transcriptButtonState(doc({ media_type: "STREAM" }), { id: 9 }, false)).toBe("none")
   })
 
   it.each(["QUEUED", "IN_PROGRESS", "RETRY"])("is working while the job is %s", (status) => {

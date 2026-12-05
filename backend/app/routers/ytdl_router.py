@@ -8,7 +8,16 @@ from sqlalchemy.exc import IntegrityError
 
 from dependencies import get_cookie_or_extension_user_id
 from logger import logger
-from models import DownloadJob, JobType, MediaDetails, MediaType, TaskRecord, TaskStatus, TaskType
+from models import (
+    NO_FILE_MEDIA_TYPES,
+    DownloadJob,
+    JobType,
+    MediaDetails,
+    MediaType,
+    TaskRecord,
+    TaskStatus,
+    TaskType,
+)
 from orchestrator import DIRECT_DOWNLOAD_PIPELINE_JOB, JobSpec, orch
 from progress_publisher import publish_status_change
 from repositories import download_jobs as dj_repo
@@ -19,6 +28,7 @@ from repositories import users as user_repo
 from repositories.task_records import DIRECT_DOWNLOAD_PRIORITY, SLOT_HOLDING_STATUSES
 from schemas import DownloadJobDTO, DownloadRequest
 from serializers import serialize_download_job
+from tasks.media import IN_PLACE_BUSY_MESSAGE
 from ytdlp.urls import normalize_video_url
 
 router = APIRouter()
@@ -31,6 +41,13 @@ DELETED_RETRY_MESSAGE = 'Video was previously deleted — retry with overwrite t
 ALREADY_TRANSCRIBED_MESSAGE = (
     "You already have this video's transcript: it is in your Transcripts view and searchable."
 )
+
+ALREADY_IN_LIBRARY_MESSAGE = 'You already have this video in your library.'
+
+_SUPERSEDED_MESSAGES = {
+    MediaType.TRANSCRIPT: ALREADY_TRANSCRIBED_MESSAGE,
+    MediaType.STREAM: ALREADY_IN_LIBRARY_MESSAGE,
+}
 
 CANCELLED_RETRY_MESSAGE = (
     'A cancelled download for this video still holds its place in the queue. '
@@ -78,26 +95,25 @@ def _canonical_job_url(dl_job_dict: dict) -> str:
     return normalize_video_url(url)
 
 
-async def _refuse_superseded_transcript_only(
-    dl_job: DownloadRequest, url: str, user_id: int
-) -> None:
-    """409 a transcript-only request for a video whose full media the user already searches.
+async def _refuse_superseded(dl_job: DownloadRequest, url: str, user_id: int) -> None:
+    """409 a transcript-only or stream-only request the user's fuller media already covers.
 
-    Indexing it again would only duplicate every search hit. A playlist URL is checked per
-    video instead, by filter_completed_downloads.
+    The new row would be hidden from them the moment it existed. A playlist URL is checked
+    per video instead, by filter_completed_downloads.
     """
-    if dl_job.media_type != MediaType.TRANSCRIPT or dl_job.download_playlist:
+    if dl_job.media_type not in _SUPERSEDED_MESSAGES or dl_job.download_playlist:
         return
-    if await md_repo.has_full_transcript(url, user_id):
+    if await md_repo.is_superseded_for(url, user_id, dl_job.media_type):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={'message': ALREADY_TRANSCRIBED_MESSAGE},
+            detail={'message': _SUPERSEDED_MESSAGES[dl_job.media_type]},
         )
 
 
 async def _enforce_storage_quota(user_id: int, media_type: MediaType | None) -> None:
-    # A transcript-only item keeps no media, so the storage limit doesn't apply to it.
-    if media_type == MediaType.TRANSCRIPT:
+    # A transcript-only or stream-only item keeps no media, so the storage limit doesn't
+    # apply to it.
+    if media_type in NO_FILE_MEDIA_TYPES:
         return
     user = await user_repo.get_user_by_id(user_id)
     if user is None or user.storage_limit_bytes is None:
@@ -129,8 +145,90 @@ async def download_media(
     url = dl_job_dict.get('url')
     media_type = dl_job_dict.get('media_type')
 
-    await _refuse_superseded_transcript_only(dl_job, url, user_id)
+    await _refuse_superseded(dl_job, url, user_id)
 
+    shared, in_place_row = await _check_in_place(dl_job, url, user_id)
+    if shared is not None:
+        return shared
+
+    active = await _answer_active_download(url, media_type, user_id)
+    if active is not None:
+        return active
+
+    existing_md = await md_repo.get_media_details_by_url_and_media_type(url, media_type)
+    if existing_md is not None:
+        if existing_md.status in _NO_FILE_MEDIA_STATUSES:
+            pass  # Fall through to the download chain — there is no file to overwrite
+        elif existing_md.owner_id != user_id:
+            await media_access_repo.add_access(user_id, existing_md.id)
+            return {
+                'message': 'Media already exists. Access granted.',
+                'media_details_id': existing_md.id,
+            }
+        else:
+            if not dl_job_dict.get('overwrite', False):
+                message = (
+                    ALREADY_IN_LIBRARY_MESSAGE
+                    if existing_md.media_type == MediaType.STREAM
+                    and existing_md.status == TaskStatus.COMPLETE
+                    else f'Set overwrite to re-download media. Current status: {existing_md.status}'
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        'message': message,
+                        'media_details_id': existing_md.id,
+                    },
+                )
+
+    # Owner re-requesting a video they deliberately deleted: the pipeline would drop this
+    # silently (filter_completed_downloads SKIP). Surface it instead — a retryable FAILED
+    # task record plus a 409 whose message the frontend turns into a toast.
+    if not dl_job_dict.get('overwrite', False):
+        deleted_md = await md_repo.get_deleted_media_by_url_type_owner(url, media_type, user_id)
+        if deleted_md is not None and deleted_md.media_type == MediaType.STREAM:
+            # Nothing was downloaded, so there is nothing for overwrite to opt into losing.
+            dl_job_dict['overwrite'] = True
+        elif deleted_md is not None:
+            failed_task_id = await _record_deleted_download_attempt(dl_job, deleted_md, user_id)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    'message': (
+                        'This video was previously deleted. Enable "Overwrite" to re-download it.'
+                    ),
+                    'media_details_id': deleted_md.id,
+                    'task_id': failed_task_id,
+                },
+            )
+
+    placeholder_task_id = await _create_resolving_placeholder(
+        dl_job_dict, dl_job_dto.media_type, user_id
+    )
+
+    # Pipeline: expand playlists -> filter completed -> fan out download chains
+    await orch.submit(
+        JobSpec(
+            job_name=DIRECT_DOWNLOAD_PIPELINE_JOB,
+            args=([dl_job_dict],),
+            tracked=False,
+            priority=DIRECT_DOWNLOAD_PRIORITY,
+            user_id=user_id,
+        )
+    )
+    # The caller's own item changes type rather than gaining a sibling row, which the
+    # client words differently.
+    return {
+        'task_id': placeholder_task_id,
+        'in_place_media_details_id': in_place_row.id if in_place_row else None,
+    }
+
+
+async def _answer_active_download(url: str, media_type: str | None, user_id: int) -> dict | None:
+    """409, or share the media with the caller, when a download of this URL holds its slot.
+
+    None when nothing does, or the one that does has no media row to share yet.
+    """
     existing_task = await tr_repo.find_one(
         {
             'task_type': TaskType.DOWNLOAD,
@@ -167,66 +265,58 @@ async def download_media(
                 'message': 'Another user is already downloading this media. Access granted.',
                 'media_details_id': existing_md.id,
             }
-            # MediaDetails not created yet (task too early in chain) — let
-            # the download proceed; filter_completed_downloads handles cross-user
-            # dedup with access granting once the media is persisted.
+    # MediaDetails not created yet (task too early in chain) — let the download proceed;
+    # filter_completed_downloads handles cross-user dedup with access granting once the
+    # media is persisted.
+    return None
 
-    existing_md = await md_repo.get_media_details_by_url_and_media_type(url, media_type)
-    if existing_md is not None:
-        if existing_md.status in _NO_FILE_MEDIA_STATUSES:
-            pass  # Fall through to the download chain — there is no file to overwrite
-        elif existing_md.owner_id != user_id:
-            await media_access_repo.add_access(user_id, existing_md.id)
-            return {
-                'message': 'Media already exists. Access granted.',
-                'media_details_id': existing_md.id,
-            }
-        else:
-            if not dl_job_dict.get('overwrite', False):
-                message = (
-                    f'Set overwrite to re-download media. Current status: {existing_md.status}'
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail={
-                        'message': message,
-                        'media_details_id': existing_md.id,
-                    },
-                )
 
-    # Owner re-requesting a video they deliberately deleted: the pipeline would drop this
-    # silently (filter_completed_downloads SKIP). Surface it instead — a retryable FAILED
-    # task record plus a 409 whose message the frontend turns into a toast.
-    if not dl_job_dict.get('overwrite', False):
-        deleted_md = await md_repo.get_deleted_media_by_url_type_owner(url, media_type, user_id)
-        if deleted_md is not None:
-            failed_task_id = await _record_deleted_download_attempt(dl_job, deleted_md, user_id)
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    'message': (
-                        'This video was previously deleted. Enable "Overwrite" to re-download it.'
-                    ),
-                    'media_details_id': deleted_md.id,
-                    'task_id': failed_task_id,
-                },
-            )
+async def _check_in_place(
+    dl_job: DownloadRequest, url: str, user_id: int
+) -> tuple[dict | None, MediaDetails | None]:
+    """(a response to send now, or None; the caller's own row this request changes in place).
 
-    placeholder_task_id = await _create_resolving_placeholder(
-        dl_job_dict, dl_job_dto.media_type, user_id
-    )
-
-    # Pipeline: expand playlists -> filter completed -> fan out download chains
-    await orch.submit(
-        JobSpec(
-            job_name=DIRECT_DOWNLOAD_PIPELINE_JOB,
-            args=([dl_job_dict],),
-            tracked=False,
-            priority=DIRECT_DOWNLOAD_PRIORITY,
-            user_id=user_id,
+    409s when that row is still being changed by an earlier request: the pipeline would
+    only stand down on it.
+    """
+    if dl_job.download_playlist:
+        return None, None
+    shared = await _share_row_being_indexed(url, dl_job.media_type, user_id)
+    if shared is not None:
+        return shared, None
+    row = await md_repo.get_owned_in_place_candidate(url, user_id, dl_job.media_type)
+    if row is not None and await md_repo.is_busy(row.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={'message': IN_PLACE_BUSY_MESSAGE, 'media_details_id': row.id},
         )
-    )
-    return {'task_id': placeholder_task_id}
+    return None, row
+
+
+async def _share_row_being_indexed(
+    url: str, media_type: MediaType | None, user_id: int
+) -> dict | None:
+    """Answer a transcript-only request for a URL whose stream-only row is being indexed.
+
+    That chain's download record is COMPLETE once it has staged, so the slot check below
+    no longer sees it while its transcript runs. The caller gets the row being indexed, or a
+    409 if they have it already.
+    """
+    if media_type != MediaType.TRANSCRIPT:
+        return None
+    row = await md_repo.get_row_changing_to(url, MediaType.TRANSCRIPT)
+    if row is None:
+        return None
+    if await media_access_repo.user_can_access_media(user_id, row):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={'message': 'This video is already being indexed', 'media_details_id': row.id},
+        )
+    await media_access_repo.add_access(user_id, row.id)
+    return {
+        'message': 'Another user is already indexing this media. Access granted.',
+        'media_details_id': row.id,
+    }
 
 
 async def _create_resolving_placeholder(

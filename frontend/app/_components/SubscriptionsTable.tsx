@@ -26,6 +26,8 @@ import { SubscriptionType } from "@/app/types/SubscriptionsOptions"
 import { useAuth } from "@/app/context/AuthContext"
 import { startJobPolling } from "@/app/jobStatusService"
 import { qualityLabel } from "./downloadOptions"
+import { isNoFileType } from "@/app/lib/mediaScope"
+import { MediaTypeIcon } from "./data/Thumb"
 
 type SubscriptionsTableProps = {
   subscriptions: SubscriptionType[]
@@ -37,10 +39,10 @@ type SubscriptionsTableProps = {
   setSubscriptions: Dispatch<SetStateAction<SubscriptionType[]>>
 }
 
-const isTranscriptOnly = (sub: SubscriptionType) => sub.media_type === "TRANSCRIPT"
+const keepsNoMedia = (sub: SubscriptionType) => isNoFileType(sub.media_type)
 
 const subscriptionQuality = (sub: SubscriptionType) =>
-  isTranscriptOnly(sub)
+  keepsNoMedia(sub)
     ? "--"
     : sub.audio_only
       ? qualityLabel(sub.audio_quality, true)
@@ -113,17 +115,15 @@ export function SubscriptionsTable({
       key: "offlineSync",
       title: "Keep offline",
       icon: ArrowPathIcon,
-      // A transcript-only subscription keeps no media, so there is nothing to sync.
-      render: (sub) =>
-        isTranscriptOnly(sub) ? null : (
-          <CollectionOfflineButton source={subscriptionSource(sub.id)} />
-        ),
+      unavailable: keepsNoMedia,
+      unavailableTitle: "Keeps no media, so there is nothing to sync",
+      render: (sub) => <CollectionOfflineButton source={subscriptionSource(sub.id)} />,
     },
     {
       key: "checkNow",
       title: "Check for new videos now",
       icon: BoltIcon,
-      hidden: (sub) => !canManage(sub),
+      unavailable: (sub) => !canManage(sub),
       onClick: checkNow,
       buttonClassName: "hover:bg-matrix/20",
       iconClassName: "text-text-muted hover:text-matrix",
@@ -245,9 +245,7 @@ export function SubscriptionsTable({
       breakpoint: "lg",
       mobile: "badge",
       renderMobile: (sub) => (
-        <Badge variant="outline" className="text-[10px] font-mono">
-          {sub.media_type}
-        </Badge>
+        <MediaTypeIcon mediaType={sub.media_type} className="h-3.5 w-3.5 shrink-0 text-text-muted" />
       ),
       render: (sub) => (
         <Badge variant="outline" className="text-xs font-mono">

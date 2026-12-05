@@ -1,9 +1,9 @@
+import type { MediaMode } from "@/app/_components/downloadOptions"
+
 export interface DownloadOptionsType {
   download_playlist: boolean
-  audio_only: boolean
-  transcript_only: boolean
+  mode: MediaMode
   overwrite: boolean
-  media_type: number
   url: string
   generate_transcript: boolean
   download_quality: string
@@ -37,7 +37,6 @@ export type Download = {
   thumbnail_path?: string
   playback_position?: number
   last_accessed?: string
-  access_count?: number
   /** Times the viewer has played it, from their play history. */
   play_count?: number
   status?: string
@@ -45,6 +44,19 @@ export type Download = {
   owner_id?: number
   rating?: number | null
   tags?: TagInfo[]
+  /** The YouTube video id, null for another site: what an item with no file is cut from. */
+  youtube_id?: string | null
+  /** The download turning an item with no file into audio or video, while it runs. */
+  upgrade_task?: UpgradeTask | null
+}
+
+export type UpgradeTask = {
+  status: string
+  progress: number | null
+  media_type: string
+  task_id: string
+  /** The task record's id, which stays the same across retries; null until the poll has it. */
+  record_id: number | null
 }
 
 export type { SortDirection } from "@/app/_hooks/useTriStateSort"
@@ -63,6 +75,7 @@ export type MediaGroup = {
   video_count: number
   audio_count: number
   transcript_count: number
+  stream_count: number
   sample_media_ids: number[]
 }
 

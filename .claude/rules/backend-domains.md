@@ -4,13 +4,54 @@ paths:
   - "backend/app/routers/**/*"
   - "backend/app/services/**/*"
   - "backend/app/models.py"
+  - "backend/app/main.py"
   - "backend/migrations/**/*"
 ---
 
 # Repositories, routers, services, models and migrations
 
-Deep detail for the data and API layers. The `models.py` constraint list, the router-per-domain map
-and the access-control tiers live in the root `AGENTS.md`.
+Deep detail for the data and API layers. The access-control tiers live in the root `AGENTS.md`.
+
+## Models (`models.py`) — the constraints worth knowing before you write a query
+
+- `Tag` unique per `(user_id, name)`; `MediaTag` unique per `(user_id, media_details_id, tag_id)`
+- `MediaRating` one per `(user_id, media_details_id)`, 1–5 enforced by a CHECK constraint
+- `MediaAccess` carries a source type: DIRECT, PLAYLIST, SUBSCRIPTION
+- `MediaType` has two no-file values (`NO_FILE_MEDIA_TYPES`): `TRANSCRIPT`, for media indexed but never kept, and `STREAM`, for media kept only to watch through YouTube. `LIBRARY_MEDIA_TYPES` is the other two, and is what the Downloads view lists. A row's type changes in place. The why of all three is in `media-types.md`
+- `DEFAULT_PLAYER_CLIENTS` / `DEFAULT_COOKIES_PLAYER_CLIENTS` **only affect a fresh `app_settings` row** — see *The seeded `app_settings` row* below and `ytdlp.md`
+- `MediaDetails.dismissed_media_types` lists the types the owner dropped by downgrading the item, so a subscription can't bring them back. It is deliberately not in `_UPSERT_FIELDS`
+- `Subscription` unique per `(url, string_match, media_type, user_id)` — `media_type`, not `audio_only`, since a transcript-only subscription is `audio_only` without being an audio one. Editing `audio_only` moves `media_type` with it; a TRANSCRIPT or STREAM subscription's mode is fixed
+- `User` also holds the recovery columns: `password_reset_requested_at`, `must_change_password`, `password_changed_at`, `recovery_code_hash`, `recovery_code_expires_at`; and the play-history switch, `keep_play_history` and `play_history_cleared_at`
+- `PlaySession` is one row per play (a rewatch is a new row), unique on the client-made `session_uuid`. Its media FK is `SET NULL` with a title/channel/type/duration snapshot, so history outlives a hard delete; `imported` rows, seeded from `playback_state`, carry a date but no listening time. `PlaybackState` stays the resume position — see *Play history* below
+
+## Routers (`routers/`)
+
+One per domain, named for the prefix they mount. Two things you wouldn't guess: `/media-details`
+also owns **tags and ratings** (they have no router of their own), and its keyword `search` supports `&&` / `||` operators (parsed in `build_search_condition`,
+`repositories/media_details.py` — `&&` binds tighter than `||`, and single `&` / `|` are literal).
+`/health` is inline in `main.py`, as is the SPA catch-all, which **404s any unmatched path under
+`/api/` or `.well-known/`** instead of falling through to `index.html`. Without that guard an unknown
+endpoint answers 200 with a page of HTML, which no client can tell from a real response — the service
+worker deciding whether a reply is cacheable least of all. `resolve_spa_file` returns `None` for those paths;
+everything else still falls back to the shell so client-side routes keep booting. The MCP endpoint
+(`{API_PREFIX}/mcp`, `mcp_server/http.py`) is registered there too, as two exact routes ahead of the
+catch-all. Personal access tokens, for MCP and for the browser extension, are managed under
+`/auth/tokens`; `/extension/me` is how the extension checks its token and `/extension/tasks` is the
+task list its popup polls. `/history` records play sessions and serves the listening stats and the
+History browser; **every route there is scoped to the caller and ignores `admin_view`**, because play
+history is personal.
+
+## Query-building convention
+
+- **Conditions list** for queries with optional/conditional filters: `conditions = []` → append → `stmt.where(and_(*conditions))`
+- **Inline `.where()`** for fixed-condition queries: `select(Model).where(Model.id == id)`
+- Avoid chaining conditional `.where()` calls; use the conditions list pattern instead
+
+## Storage limits
+
+`User.storage_limit_bytes` (nullable, None = unlimited), set via
+`PUT /auth/users/{user_id}/storage-limit`, measured from actual files owned by the user.
+Transcript-only and stream-only items are exempt at every check (router, populate, download job): they keep no file.
 
 ## Repositories (`repositories/`) — two non-obvious bits
 
@@ -84,17 +125,19 @@ of the next block's first cue, and nothing rewrites existing rows. Consequences:
   return the previous block too; see `get_blocks_in_window`.
 - **An end time on an old row is an overestimate**, by about one cue.
 
-## Transcript-only media in queries
+## Transcript-only and stream-only media in queries
 
-Why `TRANSCRIPT` is a media type, and the supersede rule's purpose, are in the root `AGENTS.md`. How
-the queries carry it:
+Why `TRANSCRIPT` and `STREAM` are media types, and the supersede rule's purpose, are in
+`media-types.md`. How the queries carry them:
 
 - **`_build_media_conditions` takes `media_types` and `has_transcript`.**
   - The list, `/groups` and `/stats` routers default `media_types` to `LIBRARY_MEDIA_TYPES` through
-    `_media_types_filter`. The transcript search scope and MCP pass none, so transcript-only rows stay
-    searchable. Don't default it inside the builder, or search loses them.
+    `_media_types_filter` (the Downloads view), unless `media_type` names one type or `all_types=true`
+    asks for every type (the All view). The transcript search scope and MCP pass none, so
+    transcript-only rows stay searchable. Don't default it inside the builder, or search loses them.
   - `has_transcript=true` is the Transcripts view: every status, with `include_owned`, so owner-kept
-    DELETED transcripts show — the same widened access the search scope uses.
+    DELETED transcripts (from before downgrades kept them as transcript-only items) show — the same
+    widened access the search scope uses.
 - **`_not_superseded_condition` joins every *user-scoped* query** (list, groups, stats, the search
   scope).
   - It reads the full row's `owner_id` through an alias (`media_details_1`).
@@ -102,22 +145,47 @@ the queries carry it:
     specifically, not on any `owner_id`.
   - The admin all-users view (`user_id` None) deliberately skips it. That keeps the unscoped search
     SQL byte-identical, so it stays on the HNSW index path, and that view shows both rows.
-  - Its batched form for the subscription filter is `sync_get_urls_with_full_transcript`; the router's
-    single-URL check is `has_full_transcript`. All three must agree on what counts: a non-TRANSCRIPT
-    row with transcript blocks that the user can see, by owner or `MediaAccess`.
-- **A thumbnail lives as long as the media file or the transcript does.** One with no file left
-  is kept under `{audio_path}/.thumbnails/`, named by `kept_thumbnail_path(url, media_type)` — the
-  same key as `uq_media_details_url_type`, so a deleted video and a transcript-only item of one URL
-  never share a file. The paths that enforce it:
-  - A soft delete keeping a transcript that exists *moves* the sidecar there before
-    `delete_file(..., cleanup_sidecars=True)` would take it. Any other soft delete deletes it.
-  - `DELETE /{id}/transcripts` on a row with no `file_path` deletes it, and so does a hard delete.
+  - What supersedes what lives in one place, `_supersedes`: a TRANSCRIPT row gives way to an AUDIO or
+    VIDEO row with transcript blocks, a STREAM row to any COMPLETE AUDIO, VIDEO or TRANSCRIPT row;
+    either way one the user can see, by owner or `MediaAccess`. Its batched form for the subscription
+    filter is `sync_get_superseded_urls`, and the router's single-URL check is `is_superseded_for`.
+    Both build on `_supersedes`, so the three agree by construction; a new rule belongs there.
+- **A thumbnail lives as long as the item does.** One with no file is kept under
+  `{audio_path}/.thumbnails/`, named by `kept_thumbnail_path(url, media_type)`: the same key as
+  `uq_media_details_url_type`, so two rows of one URL never share a file. The paths that enforce it:
+  - A downgrade (`sync_downgrade_media`) *moves* the sidecar to the kept path for the new type before
+    `delete_file(..., cleanup_sidecars=True)` would take it, as an index does with a stream's kept one.
+    An upgrade replaces the kept thumbnail with its new file's sidecar, keeping the old one if that
+    fetch fails.
+  - A soft delete deletes it. Rows deleted with their transcript kept, as deletes left them before
+    downgrades existed, keep theirs until `DELETE /{id}/transcripts` or a hard delete takes it.
   - `cleanup_orphaned_thumbnails` sweeps old files no `thumbnail_path` references: a crash between
     a move and its row write, or a row deleted by URL.
-- **Library stats leave transcript-only items out** (`_complete_library_media()` in
-  `repositories/stats.py`). The transcription-coverage figures keep every `COMPLETE` row, because
-  transcript-only items are in their numerator, and dropping them from the denominator alone could
-  push coverage past 100%.
+- **A downgrade is a delete that keeps a lesser type** (`keep=TRANSCRIPT|STREAM` on
+  `DELETE /media-details/{id}` and the bulk delete; `keep_transcripts=true` is the older spelling of
+  `keep=TRANSCRIPT`). Only the owner's or an admin's delete of a COMPLETE item downgrades, with no
+  ownership transfer, since it changes the item for everyone who has it; anyone else's still removes
+  only their own access. Keeping a transcript the item hasn't got keeps it for streaming, and keeping
+  what the item already is changes nothing (outcome `kept`). It is refused (409) while a task still
+  runs on the item, and leaves the item's playlists in the same transaction, so a refusal leaves
+  them too.
+  - **A COMPLETE row of the target type absorbs it** (`_fold_media_into`); any other one, unless a
+    task still runs on it, is deleted out of the way, since folded into it the item would leave the
+    library (`_downgrade_target_row`). Folding moves access, tags and play history
+    move over, the surviving row's rating stays and its resume position yields only to a later one,
+    clips and download jobs are repointed, and blocks move when that row has none. The absorbed row is
+    *hard* deleted: a DELETED row would make every later request of the URL 409 "previously deleted".
+  - **The row remembers what it dropped** in `dismissed_media_types` (text values, not a native enum
+    array, which psycopg handles badly), which `sync_get_dismissed_urls` reads per viewer for the
+    subscription filter. A change back to a type (`sync_finish_in_place`) removes it.
+- **List rows carry `youtube_id`, `transcript_block_count` and `upgrade_task`** on every row:
+  `upgrade_task` is the download changing a no-file item into audio or video, while it runs or after
+  it failed or was cancelled (`upgrade_task_info`); `GET /{id}/transcript` carries it too.
+- **Library stats leave transcript-only and stream-only items out** (`_complete_library_media()` in
+  `repositories/stats.py`). The transcription-coverage figures keep every `COMPLETE` row but
+  stream-only ones, because transcript-only items are in their numerator, and dropping them from the
+  denominator alone could push coverage past 100%. A stream-only item never has a transcript, so it
+  could only dilute the figure.
 - **Transcript storage stats (`/stats/transcript-storage`) measure physical space**, so their scope
   differs from every other stats figure:
   - **The bytes are real table sizes, apportioned.** `pg_total_relation_size` of `transcript_blocks`
@@ -217,10 +285,23 @@ stays the resume position; nothing about history may change it.
 - **History is never pooled.** Every `/history` route takes `get_required_user_id`, never
   `get_effective_user_id`, and nothing is cached: these are cheap indexed single-user queries, and a
   figure lagging a play by the stats cache's five minutes looks broken.
+- **`/history/calendar` pages and searches.** It takes `start`/`end` (at most 371 days, the
+  desktop grid widened back to a Sunday; `end` clamps to today) and the `/history/search` query `q`,
+  which `/history/day` takes too. Both go through `history_search_condition`, where a query of only
+  `&&`/`||` matches nothing. `first_date` is the earliest matching play at any time, so the client
+  knows when to stop paging back. `q` is a parameter rather than part of `HistoryScope`, because the
+  scope also feeds summary, top and rhythm, which a search must not narrow.
 - **Imported rows have dates but no time.** The migration seeds one per `playback_state` row with a
-  `last_accessed`. They count as plays (calendar, streaks, rewatches, share of library played,
+  `last_accessed`. They count as plays (calendar, streaks, share of library played,
   watched folders, `play_count`), and every figure measured in time filters `imported = false`.
-  `access_count` was not carried over, because it counts resumes, not plays.
+- **A row stands for `plays` plays**: 1, except an imported row, which carries the item's old
+  `access_count` (debounced to one per play session). Per-item and all-time totals — `play_count`,
+  the summary's all-time plays, Stats' Most Played — **sum `plays`, never `count(*)`**.
+  Per-day figures (calendar, streaks, week/month/year totals, watched folders) count rows, since an
+  imported row has one date and stacking its plays there would invent a busy day.
+  `playback_state.access_count` is gone (`drop_playback_access_count`): history is the only play
+  counter. Most Played (`/stats/engagement`) therefore reads the caller's history even in admin view;
+  admin view widens only which media are in scope.
 - **Days are the viewer's own.** Timestamps are naive UTC. Buckets convert in SQL with
   `local_ts(col, tz)` (`timezone(tz, timezone('UTC', col))`). Day, month and year *ranges* are
   computed in Python by `local_time.local_bounds_utc`, which handles DST days, and compared against

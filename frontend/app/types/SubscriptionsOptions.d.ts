@@ -1,4 +1,5 @@
 import { Dispatch, SetStateAction } from "react"
+import type { MediaMode } from "@/app/_components/downloadOptions"
 
 export type SubscriptionType = {
   id: number
@@ -20,9 +21,7 @@ export type SubscriptionType = {
 
 export type SubscriptionOptionsType = {
   url: string
-  audio_only: boolean
-  transcript_only: boolean
-  media_type: string
+  mode: MediaMode
   string_match?: string
   overwrite: boolean
   date_filter?: Date

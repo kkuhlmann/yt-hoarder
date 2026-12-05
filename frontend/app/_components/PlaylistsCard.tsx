@@ -12,13 +12,14 @@ import { PlaylistCard } from "@/app/_components/playlists/PlaylistCard"
 import { buildPlaylistColumns } from "@/app/_components/playlists/columns"
 import { DataTable } from "@/app/_components/data/DataTable"
 import { CardGrid } from "@/app/_components/data/CardGrid"
-import { ActionList, actionsHeaderStrip } from "@/app/_components/data/ActionList"
+import { ActionList } from "@/app/_components/data/ActionList"
 import { CollectionOfflineButton } from "@/app/_components/CollectionOfflineButton"
 import { playlistSource } from "@/app/lib/offlineSync"
 import type { ActionDescriptor } from "@/app/_components/data/ActionList"
 import { ShareDialog } from "@/app/_components/ShareDialog"
 import { ViewToggle } from "@/app/_components/ViewToggle"
 import { useViewMode } from "@/app/_hooks/useViewMode"
+import { useOfflineSupported } from "@/app/_hooks/useOfflineSupported"
 import { useAuth } from "@/app/context/AuthContext"
 import { useOffline } from "@/app/context/OfflineContext"
 import { fetchOfflinePlaylistMedia, fetchOfflinePlaylists } from "@/app/lib/offlinePlaylists"
@@ -77,6 +78,7 @@ const PLAYLIST_SORT_OPTIONS = [
 export function PlaylistsCard() {
   const { mediaPlayer } = useMediaPlayer()
   const { offlineMode } = useOffline()
+  const offlineSupported = useOfflineSupported()
 
   // Top-level mode: normal playlist list vs. the on-the-fly tag-based "Tag Mix".
   // Tag Mix is built from server queries, so offline mode pins the list.
@@ -335,37 +337,35 @@ export function PlaylistsCard() {
   }, [reloadPlaylists])
 
   // Both actions decide something on the server's behalf — sharing, and which
-  // collections to keep in sync — so offline mode shows the list bare.
+  // collections to keep in sync — so offline mode shows the list bare. Where offline
+  // can't work at all the sync button renders nothing, so it leaves the list rather
+  // than head an empty table column.
   const playlistActions: ActionDescriptor<Playlist>[] = offlineMode ? [] : [
-    {
-      key: "offlineSync",
-      title: "Keep offline",
-      icon: ArrowPathIcon,
-      render: (playlist) => <CollectionOfflineButton source={playlistSource(playlist.id)} />,
-    },
+    ...(offlineSupported
+      ? [
+          {
+            key: "offlineSync",
+            title: "Keep offline",
+            icon: ArrowPathIcon,
+            render: (playlist: Playlist) => (
+              <CollectionOfflineButton source={playlistSource(playlist.id)} />
+            ),
+          },
+        ]
+      : []),
     {
       key: "share",
       title: "Share",
       icon: UserPlusIcon,
-      onClick: (playlist) => {
-        if (playlist.user_id !== user?.id && !user?.is_admin) {
-          toast.error("Only the owner can manage sharing")
-          return
-        }
-        setShareTarget(playlist)
-      },
+      onClick: (playlist) => setShareTarget(playlist),
+      disabled: (playlist) => playlist.user_id !== user?.id && !user?.is_admin,
+      disabledTitle: "Only the owner can manage sharing",
       buttonClassName: "hover:bg-matrix/20",
       iconClassName: "text-text-muted hover:text-matrix",
     },
   ]
 
-  const playlistColumns = buildPlaylistColumns({
-    actionsLabel: actionsHeaderStrip(playlistActions),
-    renderActions: (playlist) => (
-      <ActionList actions={playlistActions} row={playlist} />
-    ),
-  })
-
+  const playlistColumns = buildPlaylistColumns({ actions: playlistActions })
 
   // Clip editor. Ahead of the video branch so it wins over an inline player left
   // visible by whatever was playing when the scissors were clicked.

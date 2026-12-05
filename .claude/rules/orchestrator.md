@@ -2,12 +2,130 @@
 paths:
   - "backend/app/orchestrator/**/*"
   - "backend/app/tasks/**/*"
+  - "backend/app/repositories/task_records/**/*"
+  - "backend/app/routers/task_records.py"
+  - "backend/app/routers/ytdl_router.py"
+  - "backend/app/routers/subscriptions.py"
 ---
 
 # Orchestrator and task-body internals
 
-Deep detail for `backend/app/orchestrator/` and `backend/app/tasks/`. The lane list, priority ladder,
-pipeline diagrams and feature summary live in the root `AGENTS.md`.
+All background work runs inside the uvicorn process via `orchestrator/`. Postgres `task_records` is
+the only durable task state. Job registration lives in `tasks/registry.py` (`register_all_jobs()`),
+called from the lifespan.
+
+## Layout
+
+**Orchestrator** (`orchestrator/`) — in-process engine for all background work. The parts you wouldn't
+get from the filenames:
+- `lanes.py` - pop order `(priority, queue_sequence)`, ties by submission order
+- `wrapper.py` - `run_job_sync`: before_start → body → on_success/on_cancel/on_retry/on_failure, NOT_READY guard, never-overwrite-CANCELLED guard, downstream chaining
+- `recovery.py` - startup recovery rebuilds lanes from TaskRecord truth, since Postgres is the only durable task state; plus the due-retry loop
+- `subprocess_runner.py` / `child_main.py` - spawned child for transcription; faster-whisper/ctranslate2 load **only there**, so it's SIGTERM-cancellable and memory is reclaimed per job
+
+**Tasks** (`tasks/`) — job bodies are plain functions taking `(ctx, payload)`; `registry.py` wires
+bodies/lanes/hooks/policies via `register_all_jobs()`.
+
+`__init__.py` re-exports job bodies and deliberately does **not** import `tasks.transcription` —
+that keeps faster-whisper out of the main process.
+
+## Lanes
+
+Four lanes (`lanes.py`), each 1 wide by default except `default` at 2. **Widths live in
+`app_settings` (one column per lane) and are edited live in the Settings UI**, not in `config.yml` —
+the lifespan seeds `orch.start()` from the row via `settings_repo.lane_concurrency`, and every
+`/settings` write path re-applies the whole mapping through `orch.set_lane_concurrency`.
+`orchestrator/jobs.py`'s `DEFAULT_LANE_CONCURRENCY` is only the no-database fallback; a test pins it
+to the model defaults so the two can't drift.
+
+Resizing a lane and retargeting the cron cadence both have constraints — see *Resizing a lane* and
+*Retargeting the cron cadence* below.
+
+**Why the subscription pipeline has its own lane:** one pipeline job holds its slot for an entire
+channel enumeration plus a DB check per video (minutes for a large channel), and priority orders the
+*queue* — it cannot preempt a running job. On the `default` lane the two cron job types could occupy
+both slots at once and stall manual downloads regardless of priority.
+
+**Priority ladder** (`JobSpec.priority`, 0 = highest; the lane pops by `(priority, queue_sequence)`,
+ties by submission order): `0` = explicit Prioritize button, add-subscription and a subscription's
+Check now, `1` = `DIRECT_DOWNLOAD_PRIORITY` (manually-submitted downloads, and what a Check now
+finds), `5` = `SUBSCRIPTION_DOWNLOAD_PRIORITY` and the `JobSpec` default. Constants live in `repositories/task_records/crud.py`. **Priority is not
+inherited** — `JobContext` doesn't carry it and the orchestrator copies only `args` into downstream
+specs, so every fan-out site sets it explicitly. Consequence: a subscription backlog can be starved by
+a steady stream of manual downloads. That is intended (explicit user requests beat background sync)
+and lossless — a populate that never runs leaves no `MediaDetails`, so the next enumeration
+rediscovers the video.
+
+## Subscription pipeline
+
+Fired by the built-in cron every `app_settings.subscription_check_minutes` (Settings UI, 1–1440):
+
+```
+run_subscription_pipeline (subscriptions lane, serial; plain control flow, early return ends the tick)
+├─ get_all_subscriptions_impl
+├─ create_download_jobs_from_subs_impl
+├─ filter_completed_downloads_impl   (batched: one url IN (...) query per media_type)
+└─ fan out → populate_media_details jobs (default lane, parallel, priority 5)
+       throttled: blocks while the default lane holds ≥ FANOUT_QUEUE_TARGET
+```
+
+The fan-out crosses a lane boundary, which is why it throttles the producer rather than the cycle
+(*Subscription fan-out throttling* below).
+
+**Check now** (`POST /subscriptions/{id}/check`, owner or admin) runs the same steps for one
+subscription as `SUBSCRIPTION_CHECK_JOB` (`run_subscription_check`), on the same lane, at priority 0
+and **whether or not the subscription is enabled**. What it finds fans out at priority 1, and
+`DownloadJobDTO.priority` carries that through populate to the download chain, which otherwise ranks
+by `subscription_id`. Its fixed `task_id`, `subscription-check-{id}`, collapses repeat presses into one
+channel walk; it is submitted under the *owner's* `user_id`, since `GET /tasks/{id}` lets only that
+user (or an admin) poll an untracked job.
+
+## Download chain (per job)
+
+```
+POST /ytdl/ writes a RESOLVING placeholder TaskRecord, then submits the pipeline
+run_populate_media_details (resolves URL, fetches metadata)
+└─ create_download_and_transcript_chains_impl
+   ├─ adopts the placeholder as the download row (or inserts one), then dispatch_download_chain →
+   ├─ download job (downloads lane)
+   └─ (optional) transcript JobSpec attached as `downstream` — enqueued into the
+      ml lane with the download's return value once the download succeeds
+```
+
+`POST /ytdl/` writes that placeholder before resolution starts so a slow submission is still visible.
+Its four invariants — and the reason the task_id must never be a `JobSpec.task_id` — are in
+*The RESOLVING placeholder* below.
+
+## Features
+
+- **UUID task IDs** pre-assigned before queueing (`TaskRecord.task_id`); ordering via Postgres sequence `task_queue_sequence`
+- **Duplicate detection** — partial unique indexes prevent concurrent downloads of the same URL/media_type
+- **Retries** — `RETRY` status + `next_retry_at` scanned by the retry scheduler; exponential backoff (downloads 300s–8h ×20), same task_id across attempts (`retry_count` = attempt number, drives cookies-on-retry)
+- **Startup recovery** — re-enqueues QUEUED work, resumes interrupted downloads (yt-dlp continues `.part` files) and re-runs the populate job behind a `RESOLVING` placeholder; `tasks.purge_on_startup: true` cancels pending work instead
+- **Cancellation** — queued jobs dequeue instantly; running downloads abort at the next yt-dlp progress tick via a cancel event; the transcription child is SIGTERM'd; clip and sprite ffmpeg get their process group killed; a `RESOLVING` row is cancelled cooperatively (status only — no job exists under its id yet)
+- **Prioritize** reorders the in-memory queue entry to the front, task_id unchanged
+- **Phase tracking** distinguishes VIDEO vs AUDIO download phases; rate limiting sleeps between downloads (cancel-event aware)
+- **Observability** — `GET /tasks/runtime` (admin) or `task tasks:runtime` shows lanes + queued/running jobs
+
+To clear pending work: cancel from the Tasks UI, set `tasks.purge_on_startup: true`, or `task clean`.
+
+## Cancel and resubmit
+
+**Cancel must write a terminal `MediaDetails.status`** (`mark_download_cancelled` /
+`sync_mark_download_cancelled`), from all three cancel paths: `revoke_task`, `bulk_cancel_tasks`, and
+`DownloadHooks.on_cancel`. It was the only lifecycle path that didn't — `before_start`/`on_success`/
+`on_failure` all write one — so a queued-then-cancelled download kept populate's `NONE`. `NONE` is
+absent from `_FILTER_SKIP_STATUSES`, so every later subscription tick re-included the URL and spawned
+a populate job that could never produce a download (the CANCELLED `TaskRecord` blocks task creation
+via `ACTIVE_DOWNLOAD_STATUSES`) — a permanent per-tick loop growing with every cancellation. Only
+in-flight statuses are overwritten, so cancelling a *transcript* task can't disown a finished download.
+
+**`POST /ytdl/` pre-checks `_URL_BLOCKING_STATUSES` and 409s**, rather than letting the pipeline
+discover the conflict. That list mirrors every status which makes `_find_duplicate_active_tasks` stand
+down, so a submission that gets past it is guaranteed a chain. `CANCELLED` is checked *before* the
+ownership split — a cancel holds the URL's slot against whoever asks next, not just the user who
+cancelled it — and gets its own message, since the fix is to retry or delete that task rather than to
+resubmit. Without this, re-requesting a cancelled URL returned 201 and then did nothing at all.
 
 ## `tasks/media.py` — the deferral rules
 
@@ -176,7 +294,7 @@ the transcript at `QUEUED` forever.
 
 ## The transcript-only chain
 
-The root `AGENTS.md` has why `TRANSCRIPT` is a media type and the end-every-path rule. The parts the
+`media-types.md` has why `TRANSCRIPT` is a media type and the end-every-path rule. The parts the
 code can't state:
 
 - **`_run_transcript_only` (`tasks/downloads.py`) decides what to stage and nothing more.**
@@ -228,10 +346,74 @@ code can't state:
   regardless of age.** A Whisper backlog on the serial ml lane can legitimately outlast
   `cleanup_age_hours`.
 
+## The stream-only finish
+
+`media-types.md` has why a `STREAM` item has no download job. The parts the code can't state:
+
+- **It is the populate job's last step**, after the same resolution, date and duration filters and
+  NOT_READY deferral as any download, so an unreleased video still waits for its premiere.
+- **Its thumbnail is fetched before the commit and kept straight away**, at
+  `kept_thumbnail_path(url, STREAM)`. A failed fetch leaves none and the item completes anyway. If a
+  cancel wins the race, the file just written is deleted; anything left by a crash is the orphan
+  sweep's. A re-run reuses the kept file, so recovery re-finishing an item fetches nothing.
+- **The record is a DOWNLOAD record written straight to COMPLETE** with the message *Added for
+  streaming*, and published over SSE like a finished download. COMPLETE is outside
+  `ix_task_records_active_unique`, so it never holds the URL's slot. It sets `percent_complete` too,
+  since the Tasks UI and the extension draw a bar from it.
+- **A deleted stream-only item is re-added without Overwrite.** `POST /ytdl/` sets `overwrite` on an
+  owner's request instead of recording the FAILED *previously deleted* attempt every other type
+  gets: there is no file for Overwrite to protect.
+
+## In-place chains
+
+`media-types.md` has why an item changes type in place and who may ask. The parts the code
+can't state:
+
+- **A chain is in place when its job type is fuller than the row it carries** (`models.is_in_place`,
+  sources in `IN_PLACE_SOURCES`). Nothing else marks it, so the payloads recovery and retry rebuild
+  carry it for free. Both pick the item's `DownloadJob` of the record's type (`pick_download_job`),
+  since an item changed in place holds one per type it has been asked for, not `download_jobs[0]`.
+- **Every write a download chain makes to its row is guarded, and the row is written only at the
+  end.** Until then it is still the item it was:
+
+  | Write site | In place |
+  |---|---|
+  | `_resolve_live_media_details` | the row by id, not `(url, job type)`; already of the job's type means an earlier attempt landed, and the job carries on as an ordinary download of it |
+  | the record's `media_type` | the job's, so the record holds the new type's slot in `ix_task_records_active_unique` |
+  | `_check_repeat_download` | never a repeat |
+  | quota and not-ready skips | write the record only; never SKIPPED onto the row, never delete it |
+  | `YtPostProcessor` | not attached; `CapturePathPostProcessor` remembers the path, which the row gets only at the flip |
+  | file already on disk | goes to `_finish_in_place_download` |
+  | `DownloadHooks._update_entity_status`, `on_cancel`'s `mark_download_cancelled` | skipped |
+  | `DownloadHooks.on_success` for an index | "Staged for transcription", no row write, no sprites |
+  | `TranscriptHooks._finish_transcript_only` | a STREAM payload is an index: `_finish_indexing_in_place` |
+
+  A row with no `file_path` mid-chain is also what keeps `has_playable_file`, `/media/{id}`, the
+  clip-from-source choice and the storage sums right. An index's staged audio is found by URL
+  (`create_transcript_blocks` falls back to `find_staged_audio`), and the staging sweep keeps a
+  stream being indexed through `sync_get_in_flight_transcript_only_urls`.
+- **A download flips in its body, an index in its hook.** The sprite and transcript jobs chained after
+  a download must see the new row, and `core.py` enqueues them only after the body returns; an index
+  has nothing chained after its transcript. A playlist video's playlist add waits for the flip too,
+  since playlists hold only items with a file.
+- **The flip is one guarded transaction** (`sync_finish_in_place`): the row must still be the COMPLETE
+  source type, or it is `GONE`. A target row of the URL that is COMPLETE or still running wins
+  (`GRANTED`): the item's users get access to it and the download is deleted unless another row uses
+  the file. A leftover target row from a chain that ended only holds the key, so it goes, its users
+  given the item; not when its owner skipped or deleted it, which the ordinary path deletes without
+  a grant too.
+- **Two chains must never run on one row**: the second would race the first's flip. Populate stands
+  down on a busy row (`_take_in_place_row`), and `POST /ytdl/` 409s it up front.
+- **Cancelling an index from the item leaves its links**, so its transcript cell shows the cancel and
+  the next Generate starts over, releasing the item's own cancelled slot first.
+- **A TRANSCRIPT job with no transcript job of its own stands down**
+  (`create_download_and_transcript_chains_impl`): staging alone would leave the item in POSTPROCESSING
+  with nothing coming to end it.
+
 ## Clips from the source
 
-An item with no file (transcript-only, or deleted media that kept its transcript) is clipped from
-YouTube by `CLIP_FROM_SOURCE_JOB` (`run_source_clip_job`, `tasks/clips.py`). The router picks it
+An item with no file (transcript-only, stream-only, or deleted media that kept its transcript) is
+clipped from YouTube by `CLIP_FROM_SOURCE_JOB` (`run_source_clip_job`, `tasks/clips.py`). The router picks it
 whenever `has_playable_file` is false, never on a bare `file_path` check: a transcript-only row
 mid-chain carries its *staged Whisper audio* as `file_path`, which is neither the media nor kept.
 

@@ -145,7 +145,7 @@ def test_fallback_preserves_quality_audio_cap_and_cookies(monkeypatch):
         ydl,
         {'outtmpl': '/tmp/out.%(ext)s'},
         dto,
-        None,
+        lambda: None,
         {},
         '',
         lambda _d: None,

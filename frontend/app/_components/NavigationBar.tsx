@@ -143,7 +143,7 @@ export function NavigationBar() {
 
   const allNavItems = [
     {
-      label: "Downloads",
+      label: "Library",
       viewKey: "downloads" as const,
       icon: <ArrowDownTrayIcon />,
     },

@@ -1,13 +1,50 @@
+import os
+
+import repositories.settings as settings_repo
 import repositories.task_records as task_repo
 from logger import logger
-from models import MediaDetails, TaskStatus
+from models import LIBRARY_MEDIA_TYPES, MediaDetails, TaskStatus
 from orchestrator import JobCancelled, JobContext
 from services.transcript import (
     TranscriptCancelled,
     add_embeddings,
     create_transcript_blocks,
+    update_progress,
 )
 from utils import load_embedding_model
+from ytdlp.captions import fetch_captions_beside
+from ytdlp.cookies import cookie_session
+from ytdlp.subtitles import find_subtitle_file
+
+
+def _fetch_captions_if_missing(ctx: JobContext, media_details: MediaDetails) -> None:
+    """Fetch a library item's YouTube captions before Whisper gets the chance.
+
+    Only a manually requested transcript asks for this: a download with transcripts on
+    already fetched its captions in the same yt-dlp run.
+    """
+    file_path = media_details.file_path
+    if (
+        media_details.media_type not in LIBRARY_MEDIA_TYPES
+        or not file_path
+        or not os.path.isfile(file_path)
+        or find_subtitle_file(file_path)
+        or settings_repo.sync_get_settings().force_whisper_transcription
+    ):
+        return
+
+    update_progress(
+        ctx.task_id,
+        media_details.id,
+        0,
+        'Fetching YouTube captions...',
+        user_id=media_details.owner_id,
+    )
+    with cookie_session(is_retry=ctx.attempt > 0) as cookie_file:
+        captions = fetch_captions_beside(media_details.url, file_path, cookie_file=cookie_file)
+    if captions is None:
+        logger.info(f'No usable YouTube captions for {media_details.url}; using Whisper')
+    ctx.check_cancelled()
 
 
 def run_transcript_job(ctx: JobContext, md: dict):
@@ -18,10 +55,14 @@ def run_transcript_job(ctx: JobContext, md: dict):
     lazily inside the service layer, so only that child process ever loads it.
     """
     logger.info(f'Creating transcript blocks for MediaDetails: {md}')
-    # Pop force_recompute before constructing MediaDetails (not a model field)
+    # Pop the job flags before constructing MediaDetails (neither is a model field)
     force_recompute = md.pop('force_recompute', False) if isinstance(md, dict) else False
+    fetch_captions = md.pop('fetch_captions', False) if isinstance(md, dict) else False
     media_details = MediaDetails(**md) if isinstance(md, dict) else md
     task_id = ctx.task_id
+
+    if fetch_captions and not force_recompute:
+        _fetch_captions_if_missing(ctx, media_details)
 
     try:
         transcript_blocks = create_transcript_blocks(

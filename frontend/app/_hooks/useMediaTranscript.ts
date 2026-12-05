@@ -10,15 +10,16 @@ import { useStoredValue, writeStored } from "@/app/_hooks/useStoredValue"
 import { requestTranscript } from "@/app/_hooks/useMediaActions"
 import { useAuth } from "@/app/context/AuthContext"
 import { useOffline } from "@/app/context/OfflineContext"
+import { isNoFileType } from "@/app/lib/mediaScope"
 import {
   isTranscribing,
+  isUpgrading,
   transcriptButtonState,
   type TranscriptButtonState,
   type TranscriptDocument,
 } from "@/app/_components/transcript/transcript"
 
 const OPEN_KEY = "showTranscript"
-const POLL_MS = 5000
 
 /** Turns the panel on, for an entry point that came looking for a transcript. */
 export function showTranscriptPanel() {
@@ -44,7 +45,14 @@ export type MediaTranscript = {
   generate: () => void
   /** Optimistic edits to the loaded item, such as a rating. */
   patchMedia: (patch: Partial<TranscriptDocument["media"]>) => void
+  /** The server took a download that changes this item; shows it and watches it land. */
+  markUpgradeStarted: (mediaType: string, taskId: string | null) => void
 }
+
+const POLL_MS = 5000
+// How many polls an upgrade this page started gets for its download to be linked to the
+// item: until populate adopts the request, the item carries no `upgrade_task` to watch.
+const UPGRADE_LINK_POLLS = 24
 
 /**
  * One item's transcript and the state of its transcription, for a media page.
@@ -61,6 +69,7 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
   const doc = loaded !== null && loaded.id === mediaId ? loaded.doc : null
   // Which item had a job running at the last load. A ref: only the next load reads it.
   const watchedJob = useRef<number | null>(null)
+  const [upgradeLinkPolls, setUpgradeLinkPolls] = useState(0)
 
   useFetchEffect(
     (signal) => {
@@ -71,6 +80,12 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
           if (watchedJob.current === mediaId && data.blocks.length > 0) showTranscriptPanel()
           watchedJob.current = isTranscribing(data) ? mediaId : null
           setLoaded({ id: mediaId, doc: data })
+          // Linked, or changed already: from here its upgrade_task (or its new type) shows it.
+          setUpgradeLinkPolls((left) =>
+            left > 0 && !data.media.upgrade_task && isNoFileType(data.media.media_type)
+              ? left - 1
+              : 0
+          )
         })
         .catch((error) => {
           if (axios.isCancel(error)) return
@@ -79,7 +94,10 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
         })
     },
     [mediaId],
-    { enabled: mediaId !== null && !offlineMode, pollMs: isTranscribing(doc) ? POLL_MS : null }
+    {
+      enabled: mediaId !== null && !offlineMode,
+      pollMs: isTranscribing(doc) || isUpgrading(doc) || upgradeLinkPolls > 0 ? POLL_MS : null,
+    }
   )
 
   const patchMedia = useCallback(
@@ -95,7 +113,12 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
   const generate = useCallback(() => {
     if (mediaId === null) return
     requestTranscript(mediaId)
-      .then(() => {
+      .then(({ data }) => {
+        if (data?.message) {
+          // Another row of the URL already is the transcript; this item has no job to watch.
+          toast.success(data.message)
+          return
+        }
         toast.success("Transcript job started")
         watchedJob.current = mediaId
         patchMedia({ transcript_task_status: "QUEUED", transcript_task_progress: 0 })
@@ -103,11 +126,28 @@ export function useMediaTranscript(mediaId: number | null): MediaTranscript {
       .catch((error) => toast.error(errorMessage(error, "Failed to start the transcript job")))
   }, [mediaId, patchMedia])
 
+  const markUpgradeStarted = useCallback(
+    (mediaType: string, taskId: string | null) => {
+      patchMedia({
+        upgrade_task: {
+          status: "QUEUED",
+          progress: 0,
+          media_type: mediaType,
+          task_id: taskId ?? "",
+          record_id: null,
+        },
+      })
+      setUpgradeLinkPolls(UPGRADE_LINK_POLLS)
+    },
+    [patchMedia]
+  )
+
   return {
     doc,
     failed: doc === null && failedId !== null && failedId === mediaId,
     buttonState: transcriptButtonState(doc, user, offlineMode),
     generate,
     patchMedia,
+    markUpgradeStarted,
   }
 }

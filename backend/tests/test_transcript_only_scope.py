@@ -221,16 +221,22 @@ async def test_a_channel_folder_narrows_the_search(corpus, weight):
 def test_full_transcript_lookup_for_the_subscription_filter(corpus):
     urls = [TALK, BOTH, KEPT, BARE, PENDING]
 
-    assert md_repo.sync_get_urls_with_full_transcript(urls, corpus.me) == {BOTH, KEPT}
-    assert md_repo.sync_get_urls_with_full_transcript(urls, corpus.other) == set()
-    assert md_repo.sync_get_urls_with_full_transcript(urls, None) == {BOTH, KEPT}
+    def superseded(user_id):
+        return md_repo.sync_get_superseded_urls(urls, user_id, MediaType.TRANSCRIPT)
+
+    assert superseded(corpus.me) == {BOTH, KEPT}
+    assert superseded(corpus.other) == set()
+    assert superseded(None) == {BOTH, KEPT}
 
 
 async def test_full_transcript_check_for_a_direct_request(corpus):
-    assert await md_repo.has_full_transcript(BOTH, corpus.me)
-    assert not await md_repo.has_full_transcript(TALK, corpus.me)
-    assert not await md_repo.has_full_transcript(BARE, corpus.me), 'no transcript yet'
-    assert not await md_repo.has_full_transcript(BOTH, corpus.other)
+    def superseded(url, user_id):
+        return md_repo.is_superseded_for(url, user_id, MediaType.TRANSCRIPT)
+
+    assert await superseded(BOTH, corpus.me)
+    assert not await superseded(TALK, corpus.me)
+    assert not await superseded(BARE, corpus.me), 'no transcript yet'
+    assert not await superseded(BOTH, corpus.other)
 
 
 async def test_library_stats_leave_transcript_only_media_out(corpus):

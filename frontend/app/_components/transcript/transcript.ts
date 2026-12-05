@@ -1,4 +1,6 @@
 import type { RefObject } from "react"
+import { isNoFileType } from "@/app/lib/mediaScope"
+import type { UpgradeTask } from "@/app/types/DownloadsOptions"
 
 /** `GET /media-details/{id}/transcript`. */
 export type TranscriptDocument = {
@@ -15,7 +17,6 @@ export type TranscriptDocument = {
     playable: boolean
     /** The viewer's own. */
     rating: number | null
-    access_count: number
     /** Plays in the viewer's history. */
     play_count: number
     /** Where the viewer left off, null if never played. */
@@ -24,6 +25,8 @@ export type TranscriptDocument = {
     /** The latest transcription job, null if none ran. */
     transcript_task_status: string | null
     transcript_task_progress: number | null
+    /** The download turning an item with no file into audio or video, null if none. */
+    upgrade_task?: UpgradeTask | null
   }
   youtube_id: string | null
   blocks: { id: number; start_time: number; end_time: number; text: string }[]
@@ -34,9 +37,10 @@ export type TranscriptBlock = TranscriptDocument["blocks"][number]
 /**
  * What to open a no-file media page on. `seconds` null means no moment was asked for (a
  * row, or View transcript), so it resumes where the user left off; a search hit or a deep
- * link names its moment and opens exactly there.
+ * link names its moment and opens exactly there. `clip` opens it ready to clip: the row's
+ * scissors, for an item whose clip editor lives on that page.
  */
-export type TranscriptTarget = { mediaId: number; seconds: number | null }
+export type TranscriptTarget = { mediaId: number; seconds: number | null; clip?: boolean }
 
 /** Set by whichever player is mounted, so a click on a passage can move it. */
 export type SeekRef = RefObject<((seconds: number) => void) | null>
@@ -54,8 +58,8 @@ export type PageKind = "video" | "audio" | "embed"
 
 /**
  * Which media page an item opens on. A downloaded file plays from the app; anything
- * without one (a transcript-only item, deleted media that kept its transcript) gets the
- * embed page, which shows YouTube or, for another site, a link out. `file_path` absent
+ * without one (a transcript-only or stream-only item, deleted media that kept its
+ * transcript) gets the embed page, which shows YouTube or, for another site, a link out. `file_path` absent
  * means the caller doesn't know it (a search hit), and a COMPLETE row has one.
  */
 export function pageKindFor(media: {
@@ -64,7 +68,7 @@ export function pageKindFor(media: {
   file_path?: string | null
 }): PageKind {
   const noFile =
-    media.media_type === "TRANSCRIPT" ||
+    isNoFileType(media.media_type) ||
     (media.status !== undefined && media.status !== "COMPLETE") ||
     media.file_path === null
   if (noFile) return "embed"
@@ -75,6 +79,13 @@ const TRANSCRIBING_STATUSES = new Set(["QUEUED", "IN_PROGRESS", "RETRY"])
 
 export function isTranscribing(doc: TranscriptDocument | null): boolean {
   return doc !== null && TRANSCRIBING_STATUSES.has(doc.media.transcript_task_status ?? "")
+}
+
+const UPGRADING_STATUSES = new Set(["RESOLVING", "QUEUED", "IN_PROGRESS", "POSTPROCESSING", "RETRY"])
+
+/** A download is turning the item into audio or video; the page watches for it to land. */
+export function isUpgrading(doc: TranscriptDocument | null): boolean {
+  return doc !== null && UPGRADING_STATUSES.has(doc.media.upgrade_task?.status ?? "")
 }
 
 /** What the media page's transcript button offers. */
@@ -94,7 +105,10 @@ export function transcriptButtonState(
   if (doc.blocks.length > 0) return "show"
   if (isTranscribing(doc)) return "working"
   const owner = doc.media.owner_id !== null && doc.media.owner_id === user?.id
-  return doc.media.playable && (owner || user?.is_admin) ? "generate" : "none"
+  if (!owner && !user?.is_admin) return "none"
+  // A stream-only item has nothing to transcribe: Generate indexes it in place, fetching
+  // its captions or audio, so it becomes transcript-only.
+  return doc.media.playable || doc.media.media_type === "STREAM" ? "generate" : "none"
 }
 
 /** The words typed into a transcript's search box, lowercased, punctuation trimmed. */

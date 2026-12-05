@@ -4,6 +4,7 @@ clip delete, share). These validate routing (incl. /bulk vs /{id} ordering),
 request/response shapes, and that the server returns accurate counts.
 """
 
+import pytest
 from sqlmodel import select
 
 from database import db
@@ -59,21 +60,37 @@ async def test_playlist_bulk_add_endpoint(authenticated_client):
     assert resp2.json()['already_present'] == 2
 
 
+def _media(media_id: int) -> MediaDetails:
+    session = db.get_sync_session()
+    try:
+        return session.execute(select(MediaDetails).where(MediaDetails.id == media_id)).scalar_one()
+    finally:
+        session.close()
+
+
 async def test_media_bulk_delete_endpoint(authenticated_client):
     resp = authenticated_client.request(
-        'DELETE',
-        '/media-details/bulk-delete',
-        json={'media_details_ids': [1], 'keep_transcripts': True},
+        'DELETE', '/media-details/bulk-delete', json={'media_details_ids': [1]}
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()['deleted'] == 1
+    assert _media(1).status == TaskStatus.DELETED
 
-    session = db.get_sync_session()
-    try:
-        media = session.execute(select(MediaDetails).where(MediaDetails.id == 1)).scalar_one()
-    finally:
-        session.close()
-    assert media.status == TaskStatus.DELETED
+
+@pytest.mark.parametrize(
+    'body', [{'keep': 'TRANSCRIPT'}, {'keep_transcripts': True}], ids=['keep', 'legacy-flag']
+)
+async def test_media_bulk_delete_keeping_transcripts_downgrades(authenticated_client, body):
+    """The seeded item is transcribed, so it stays as its transcript."""
+    resp = authenticated_client.request(
+        'DELETE', '/media-details/bulk-delete', json={'media_details_ids': [1], **body}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()['downgraded'] == 1
+    assert resp.json()['deleted'] == 0
+    media = _media(1)
+    assert media.status == TaskStatus.COMPLETE
+    assert media.media_type == MediaType.TRANSCRIPT
 
 
 async def test_media_bulk_tags_endpoint(authenticated_client):

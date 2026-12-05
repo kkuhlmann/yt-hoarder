@@ -13,16 +13,20 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from models import AudioQuality, DownloadQuality, JobType, MediaType, TaskStatus
 
 
-def apply_transcript_only_defaults(options) -> None:
-    """Force the options a transcript-only request implies, in place.
+def apply_media_type_defaults(options) -> None:
+    """Force the options a no-file media type implies, in place.
 
-    Its Whisper fallback is an audio download, and the whole point is the transcript, so
+    A transcript-only item's Whisper fallback is an audio download, and the whole point is
+    the transcript. A stream-only item downloads nothing and indexes nothing. Either way,
     whatever the client sent for audio_only and generate_transcript is overridden. Takes any
     object carrying those three attributes (a request schema or a Subscription row).
     """
     if options.media_type == MediaType.TRANSCRIPT:
         options.audio_only = True
         options.generate_transcript = True
+    elif options.media_type == MediaType.STREAM:
+        options.audio_only = False
+        options.generate_transcript = False
 
 
 # --- DTOs for background-job payloads ---
@@ -183,8 +187,8 @@ class DownloadRequest(BaseModel):
     audio_quality: AudioQuality = AudioQuality.BEST
 
     @model_validator(mode='after')
-    def _transcript_only_defaults(self) -> 'DownloadRequest':
-        apply_transcript_only_defaults(self)
+    def _media_type_defaults(self) -> 'DownloadRequest':
+        apply_media_type_defaults(self)
         return self
 
 
@@ -301,6 +305,8 @@ class BulkMediaDeleteRequest(BaseModel):
     """Request body for deleting multiple media items in one call."""
 
     media_details_ids: list[int]
+    # What an owner's delete leaves of each item; see DELETE /media-details/{id}.
+    keep: MediaType | None = None
     keep_transcripts: bool = False
 
 

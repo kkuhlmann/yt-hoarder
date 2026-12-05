@@ -13,9 +13,10 @@ import { TranscriptPanel } from "@/app/_components/transcript/TranscriptPanel"
  *
  * Every surface that plays something on a page (the library's video page, the queue
  * player, the no-file embed page, the audio page following the bottom bar) renders its
- * player and info as `children`; this frame adds the way back, the transcript control,
- * and the searchable panel, beside the player on wide screens and below it on phones.
- * The host owns playback, so it supplies where playback is and how to seek it.
+ * player and info as `children`; this frame adds the way back, the host's own `actions`,
+ * the transcript control, and the searchable panel, beside the player on wide screens and
+ * below it on phones. The host owns playback, so it supplies where playback is and how to
+ * seek it.
  */
 export function MediaPage({
   transcript,
@@ -23,7 +24,7 @@ export function MediaPage({
   returnLabel = "Return to Library",
   currentTime,
   onSeek,
-  alwaysShowTranscript = false,
+  actions,
   children,
 }: {
   transcript: MediaTranscript
@@ -31,15 +32,13 @@ export function MediaPage({
   returnLabel?: string
   currentTime: number
   onSeek: (seconds: number) => void
-  /** For a page whose whole point is the transcript: no toggle, always shown. */
-  alwaysShowTranscript?: boolean
+  /** Header controls of the host's, left of the transcript control. */
+  actions?: ReactNode
   children: ReactNode
 }) {
   const { doc } = transcript
   const [open] = useTranscriptOpen()
-  const showPanel =
-    doc !== null &&
-    (alwaysShowTranscript || (open && transcript.buttonState === "show"))
+  const showPanel = doc !== null && open && transcript.buttonState === "show"
 
   return (
     <div className="space-y-4">
@@ -48,7 +47,10 @@ export function MediaPage({
           <ArrowLeftIcon className="h-4 w-4" />
           {returnLabel}
         </Button>
-        {!alwaysShowTranscript && <TranscriptButton transcript={transcript} />}
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          <TranscriptButton transcript={transcript} />
+        </div>
       </div>
       <div className={cn("grid gap-4", showPanel && "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}>
         <div className="min-w-0 space-y-4">{children}</div>

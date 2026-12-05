@@ -1,4 +1,3 @@
-import contextlib
 import os
 from datetime import timedelta
 
@@ -11,6 +10,7 @@ from models import (
     MediaDetails,
     MediaType,
     TaskStatus,
+    is_in_place,
     utc_now,
 )
 from orchestrator import JobCancelled, JobContext, SkipJob
@@ -20,16 +20,19 @@ from repositories import settings as settings_repo
 from repositories import task_records as tr_repo
 from repositories import transcript_blocks as tb_repo
 from repositories import users as user_repo
+from repositories.media_details import InPlaceOutcome
 from schemas import DownloadJobDTO
 from serializers import (
     deserialize_download_job,
     media_details_to_dto,
     serialize_download_job,
 )
+from services.cleanup import delete_file
 from utils import sanitize_folder_name
 from ytdlp.cookies import cookie_session
 from ytdlp.files import (
     TRANSCRIPT_STAGING_DIRNAME,
+    delete_thumbnail,
     download_thumbnail,
     find_existing_file,
     find_staged_audio,
@@ -40,6 +43,7 @@ from ytdlp.files import (
 )
 from ytdlp.info import build_not_ready_message, is_video_ready_for_download
 from ytdlp.options import (
+    CapturePathPostProcessor,
     YtPostProcessor,
     audio_quality_to_abr_cap,
     clean_outtmpl,
@@ -48,10 +52,9 @@ from ytdlp.options import (
 )
 from ytdlp.playlists import is_repeat_download
 from ytdlp.subtitles import (
-    find_subtitle_file,
     is_subtitle_download_error,
-    parse_subtitle_file,
     prefer_untranslated_captions,
+    usable_subtitle_file,
 )
 from ytdlp.urls import get_url_hash
 
@@ -223,6 +226,9 @@ def _resolve_live_media_details(dto: DownloadJobDTO) -> DownloadJobDTO | None:
     if not md_dto or not md_dto.id:
         return dto
 
+    if is_in_place(dto.media_type, md_dto.media_type):
+        return _resolve_in_place_row(dto)
+
     live_md = md_repo.sync_get_media_details_by_url_and_media_type(
         dto.url, dto.media_type.value if dto.media_type else None
     )
@@ -242,6 +248,36 @@ def _resolve_live_media_details(dto: DownloadJobDTO) -> DownloadJobDTO | None:
     )
 
 
+def _resolve_in_place_row(dto: DownloadJobDTO) -> DownloadJobDTO | None:
+    """The live row an in-place chain is changing, found by id: its type is not the job's.
+
+    None when the item was deleted or turned into something this job can't change. A row
+    already of the job's type was changed by an earlier attempt of this same job, which
+    then carries on as an ordinary download of it.
+    """
+    md_dto = dto.media_details
+    live_md = md_repo.sync_get_media_details_by_id(md_dto.id)
+    if (
+        live_md is None
+        or live_md.url != dto.url
+        or live_md.status != TaskStatus.COMPLETE
+        or not (
+            live_md.media_type == dto.media_type or is_in_place(dto.media_type, live_md.media_type)
+        )
+    ):
+        return None
+    return DownloadJobDTO(
+        **dto.model_dump(exclude={'media_details', 'existing_media_details_id'}),
+        media_details=media_details_to_dto(live_md),
+        existing_media_details_id=live_md.id,
+    )
+
+
+def _changes_in_place(dto: DownloadJobDTO) -> bool:
+    md_dto = dto.media_details
+    return bool(md_dto and md_dto.id and is_in_place(dto.media_type, md_dto.media_type))
+
+
 def _handle_superseded_media(ctx: JobContext, task_id: str, dto: DownloadJobDTO) -> None:
     """Skip the download because its MediaDetails row was deleted while queued.
 
@@ -256,6 +292,19 @@ def _handle_superseded_media(ctx: JobContext, task_id: str, dto: DownloadJobDTO)
         {'status': TaskStatus.SKIPPED, 'status_message': message},
     )
     tr_repo.sync_mark_downstream_as_skipped(task_id)
+    publish_status_change(task_id, TaskStatus.SKIPPED.value, message, user_id=dto.user_id)
+    ctx.skip_downstream = True
+    raise SkipJob
+
+
+def _refuse_stream_only(ctx: JobContext, task_id: str, dto: DownloadJobDTO) -> None:
+    """A stream-only item is finished in populate and has nothing to download.
+
+    Nothing should dispatch one here, so this only stops a stray record (a recovered or
+    retried row) from running yt-dlp.
+    """
+    message = 'Skipped: a stream-only item has nothing to download'
+    tr_repo.sync_update_one(task_id, {'status': TaskStatus.SKIPPED, 'status_message': message})
     publish_status_change(task_id, TaskStatus.SKIPPED.value, message, user_id=dto.user_id)
     ctx.skip_downstream = True
     raise SkipJob
@@ -317,7 +366,7 @@ def _handle_video_not_ready(
     # downloaded yet, delete it (cascades access/playlist rows) so it isn't shown
     # until the video airs and can be re-fetched with full metadata next run.
     md_dto = dto.media_details
-    if md_dto and md_dto.id:
+    if md_dto and md_dto.id and not _changes_in_place(dto):
         md_orm = md_repo.sync_get_media_details_by_id(md_dto.id)
         if md_orm and not md_orm.file_path:
             md_repo.sync_delete_by_url_and_media_type(md_orm)
@@ -527,7 +576,7 @@ def _handle_quota_exceeded(
         {'status': TaskStatus.SKIPPED, 'status_message': message},
     )
     md_dto = dto.media_details
-    if md_dto and md_dto.id:
+    if md_dto and md_dto.id and not _changes_in_place(dto):
         md_repo.sync_update_one(md_dto.id, {'status': TaskStatus.SKIPPED})
     tr_repo.sync_mark_downstream_as_skipped(task_id)
     publish_status_change(task_id, TaskStatus.SKIPPED.value, message, user_id=dto.user_id)
@@ -558,7 +607,7 @@ def _download_with_fallback(
     ydl: YoutubeDL,
     ydl_opts: dict,
     dto: DownloadJobDTO,
-    md_orm,
+    make_postprocessor,
     download_info: dict,
     sub_directory: str,
     progress_hook,
@@ -578,7 +627,8 @@ def _download_with_fallback(
         ydl: The primary YoutubeDL instance
         ydl_opts: Options dict used by the primary instance
         dto: The download job DTO
-        md_orm: The MediaDetails ORM instance (for YtPostProcessor)
+        make_postprocessor: Returns the post-processor that records the finished file
+            for each run, or None
         download_info: Extracted video info dict from ydl.extract_info()
         sub_directory: Subdirectory for file organization
         progress_hook: Download progress callback
@@ -612,8 +662,9 @@ def _download_with_fallback(
         ydl_opts_retry['postprocessor_hooks'] = [pp_hook]
         try:
             with YoutubeDL(ydl_opts_retry) as ydl_retry:
-                if md_orm:
-                    ydl_retry.add_post_processor(YtPostProcessor(md_orm.id))
+                postprocessor = make_postprocessor()
+                if postprocessor:
+                    ydl_retry.add_post_processor(postprocessor)
                 retry_info = ydl_retry.extract_info(
                     md_dto.url if md_dto else dto.url, download=False
                 )
@@ -651,8 +702,10 @@ def _post_download_update(dto: DownloadJobDTO, download_info: dict | None) -> di
             if dur is not None:
                 md_repo.sync_update_one(updated_md.id, {'duration': dur})
                 updated_md = md_repo.sync_get_media_details_by_id(updated_md.id)
-        if updated_md and updated_md.media_type == MediaType.TRANSCRIPT:
-            _stage_transcript_thumbnail(updated_md.url, download_info)
+        if updated_md and MediaType.TRANSCRIPT in (dto.media_type, updated_md.media_type):
+            # A stream-only item indexed in place keeps its own thumbnail, if it has one.
+            if updated_md.media_type == MediaType.TRANSCRIPT or not updated_md.thumbnail_path:
+                _stage_transcript_thumbnail(updated_md.url, download_info)
         elif updated_md and updated_md.file_path:
             # Download thumbnail as sidecar file (non-critical — failures are logged and ignored)
             thumbnail_url = download_info.get('thumbnail') if download_info else None
@@ -668,6 +721,25 @@ def _post_download_update(dto: DownloadJobDTO, download_info: dict | None) -> di
     return serialize_download_job(dto).get('media_details') or {}
 
 
+def _adopt_transcript_only_blocks(ctx: JobContext, task_id: str, dto: DownloadJobDTO) -> None:
+    """Reuse the URL's transcript-only transcript instead of transcribing the download again.
+
+    Never raises: the media is already on disk, and the catch-all in run_download_job would
+    turn a failed copy into a retry of the whole download.
+    """
+    md_dto = dto.media_details
+    if not md_dto or not md_dto.id:
+        return
+    try:
+        copied = tb_repo.sync_adopt_transcript_only_blocks(md_dto.id, dto.url)
+    except Exception:
+        logger.exception(f'Download {task_id}: could not copy the transcript-only transcript')
+        return
+    if copied:
+        ctx.skip_downstream = True
+        tr_repo.sync_skip_downstream_transcripts(task_id, 'Skipped - transcript already exists')
+
+
 def _stage_transcript_thumbnail(url: str, download_info: dict | None) -> None:
     """Stage a transcript-only item's thumbnail; TranscriptHooks keeps it once the transcript lands."""
     staged = staged_thumbnail_path(url)
@@ -678,10 +750,94 @@ def _stage_transcript_thumbnail(url: str, download_info: dict | None) -> None:
         save_thumbnail(source, staged)
 
 
+def _finish_in_place_download(
+    ctx: JobContext, task_id: str, dto: DownloadJobDTO, file_path: str, download_info: dict | None
+) -> dict:
+    """Turn the no-file item into the downloaded type now that its file is on disk.
+
+    In the job body rather than a hook, so the sprite and transcript jobs chained after the
+    download see the changed row. Raises SkipJob, discarding the file, when the change can't
+    land (see md_repo.sync_finish_in_place).
+    """
+    md_dto = dto.media_details
+    try:
+        file_size = os.path.getsize(file_path)
+    except OSError:
+        file_size = None
+    outcome = md_repo.sync_finish_in_place(
+        md_dto.id,
+        md_dto.media_type,
+        dto.media_type,
+        file_path=file_path,
+        file_size=file_size,
+        duration=download_info.get('duration') if download_info else None,
+    )
+    if outcome != InPlaceOutcome.FLIPPED:
+        _discard_in_place_download(ctx, task_id, dto, file_path, outcome)
+
+    live = md_repo.sync_get_media_details_by_id(md_dto.id)
+    thumbnail_url = (download_info or {}).get('thumbnail') or thumbnail_source_url(
+        dto.url, download_info
+    )
+    sidecar = download_thumbnail(thumbnail_url, file_path) if thumbnail_url else None
+    if sidecar and live:
+        # A file's thumbnail is its sidecar; the one kept while it had no file goes.
+        kept = live.thumbnail_path
+        live = md_repo.sync_update_by_id(live.id, thumbnail_path=sidecar)
+        if kept and kept != sidecar:
+            delete_thumbnail(kept)
+    if live is None:
+        return serialize_download_job(dto).get('media_details') or {}
+
+    changed = DownloadJobDTO(
+        **dto.model_dump(exclude={'media_details', 'existing_media_details_id'}),
+        media_details=media_details_to_dto(live),
+        existing_media_details_id=live.id,
+    )
+    from tasks.media import _handle_playlist_creation
+
+    _handle_playlist_creation(changed)
+    _adopt_transcript_only_blocks(ctx, task_id, changed)
+    logger.info(f'Changed {md_dto.media_type.value} {dto.url} into {dto.media_type.value}')
+    return media_details_to_dto(live).model_dump()
+
+
+def _downloaded_file(capture: CapturePathPostProcessor, outtmpl: str, dto: DownloadJobDTO) -> str:
+    """Where the download just finished put its file. Raising sends the job to a retry."""
+    file_path = capture.file_path or find_existing_file(outtmpl, dto.audio_only)
+    if not file_path:
+        msg = f'Download of {dto.url} finished without a file'
+        raise RuntimeError(msg)
+    return file_path
+
+
+def _discard_in_place_download(
+    ctx: JobContext,
+    task_id: str,
+    dto: DownloadJobDTO,
+    file_path: str,
+    outcome: InPlaceOutcome,
+) -> None:
+    """Drop a download whose in-place change didn't land, and skip what follows it."""
+    if not md_repo.sync_file_path_in_use(file_path):
+        delete_file(file_path, cleanup_sidecars=True)
+    message = (
+        'Skipped: someone else added this video first; it is shared with you'
+        if outcome == InPlaceOutcome.GRANTED
+        else 'Skipped: the item was deleted or changed while this downloaded'
+    )
+    logger.info(f'{message} ({dto.url})')
+    tr_repo.sync_update_one(task_id, {'status': TaskStatus.SKIPPED, 'status_message': message})
+    tr_repo.sync_mark_downstream_as_skipped(task_id)
+    publish_status_change(task_id, TaskStatus.SKIPPED.value, message, user_id=dto.user_id)
+    ctx.skip_downstream = True
+    raise SkipJob
+
+
 def _check_repeat_download(dto: DownloadJobDTO) -> bool:
     """Check if this download has already been completed. Returns True if it should be skipped."""
     md_dto = dto.media_details
-    if dto.overwrite or not md_dto or not md_dto.id:
+    if dto.overwrite or not md_dto or not md_dto.id or _changes_in_place(dto):
         return False
     md_orm = md_repo.sync_get_media_details_by_id(md_dto.id)
     return bool(md_orm and is_repeat_download(md_orm))
@@ -737,20 +893,7 @@ def _check_file_exists_on_disk(dto: DownloadJobDTO, outtmpl: str) -> tuple[str |
 
 
 def _staged_captions(url: str) -> str | None:
-    """The staged caption file of a transcript-only item, if it holds a usable transcript.
-
-    An unusable one (empty, or a format the parser can't read) is deleted, so the
-    transcript job can't pick it up instead of the Whisper audio staged in its place.
-    """
-    path = find_subtitle_file(transcript_staging_base(url))
-    if path is None:
-        return None
-    if parse_subtitle_file(path):
-        return path
-    logger.warning(f'Staged captions at {path} hold no usable transcript; discarding them')
-    with contextlib.suppress(OSError):
-        os.remove(path)
-    return None
+    return usable_subtitle_file(transcript_staging_base(url))
 
 
 def _warn_unless_english_audio(url: str, info: dict) -> None:
@@ -796,6 +939,10 @@ def _run_transcript_only(
     """
     md_dto = dto.media_details
     md_orm = md_repo.sync_get_media_details_by_id(md_dto.id) if md_dto and md_dto.id else None
+    if _changes_in_place(dto):
+        # A stream-only item being indexed stays one until its transcript lands, so its
+        # row never points at staged audio; the transcript job finds that by URL instead.
+        md_orm = None
 
     # A previous attempt may already have staged what this one would fetch.
     staged_audio = find_staged_audio(dto.url)
@@ -864,6 +1011,9 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
     if not dto.generate_transcript:
         ctx.skip_downstream = True
 
+    if dto.media_type == MediaType.STREAM:
+        _refuse_stream_only(ctx, task_id, dto)
+
     logger.debug(f'Starting download for {dto}')
 
     try:
@@ -875,13 +1025,16 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
         dto = resolved_dto
         md_dto = dto.media_details
 
+        in_place = _changes_in_place(dto)
         tr_repo.sync_update_one(
             task_id,
             {
                 'title': md_dto.title if md_dto else None,
                 'channel': md_dto.channel if md_dto else None,
                 'release_timestamp': md_dto.release_timestamp if md_dto else None,
-                'media_type': md_dto.media_type if md_dto else None,
+                # The job's type, not the row's: an in-place change keeps the old type
+                # until it lands, and the record must hold the new type's URL slot.
+                'media_type': dto.media_type or (md_dto.media_type if md_dto else None),
             },
         )
 
@@ -924,6 +1077,10 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
                     tr_repo.sync_skip_downstream_transcripts(
                         task_id, 'Skipped - transcript already exists'
                     )
+                elif not in_place:
+                    _adopt_transcript_only_blocks(ctx, task_id, dto)
+                if in_place:
+                    return _finish_in_place_download(ctx, task_id, dto, existing_file, None)
                 return _handle_file_already_exists(task_id, dto, existing_file)
 
             # Quota check: skip (terminal, no retry) if the owner is at/over their storage limit
@@ -935,10 +1092,17 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
             # we're actually about to download (file-existence checks above already returned early)
             _rate_limit_sleep(ctx, task_id, dto)
 
-            # Fetch ORM model for YtPostProcessor (which updates the DB)
+            # An in-place change records its file only once it lands, so its row never
+            # claims a file while it is still the item it was.
+            capture = CapturePathPostProcessor() if in_place else None
             md_orm = None
-            if md_dto and md_dto.id:
+            if md_dto and md_dto.id and not in_place:
                 md_orm = md_repo.sync_get_media_details_by_id(md_dto.id)
+
+            def make_postprocessor():
+                if capture is not None:
+                    return capture
+                return YtPostProcessor(md_orm.id) if md_orm else None
 
             # Single YoutubeDL instance: extract_info for live check, then
             # process_ie_result to download using the already-extracted info.
@@ -947,8 +1111,9 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
             # versions, but is not part of yt-dlp's documented stable API.
             # If a future yt-dlp update removes it, fall back to using ydl.download().
             with YoutubeDL(ydl_opts) as ydl:
-                if md_orm:
-                    ydl.add_post_processor(YtPostProcessor(md_orm.id))
+                postprocessor = make_postprocessor()
+                if postprocessor:
+                    ydl.add_post_processor(postprocessor)
 
                 download_info = ydl.extract_info(dto.url, download=False)
                 logger.debug(f'download_info: {download_info}')
@@ -963,7 +1128,7 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
                     ydl,
                     ydl_opts,
                     dto,
-                    md_orm,
+                    make_postprocessor,
                     download_info,
                     sub_directory,
                     progress_hook,
@@ -971,6 +1136,11 @@ def run_download_job(ctx: JobContext, dl_job: dict) -> dict:  # noqa: C901 — t
                     cookie_file=cookie_file,
                 )
 
+        if in_place:
+            file_path = _downloaded_file(capture, ydl_opts['outtmpl'], dto)
+            return _finish_in_place_download(ctx, task_id, dto, file_path, download_info)
+
+        _adopt_transcript_only_blocks(ctx, task_id, dto)
         return _post_download_update(dto, download_info)
 
     except (SkipJob, JobCancelled):

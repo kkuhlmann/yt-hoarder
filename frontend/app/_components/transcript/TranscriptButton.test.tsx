@@ -33,6 +33,7 @@ function renderButton(overrides: Partial<MediaTranscript>) {
     buttonState: "none",
     generate: vi.fn(),
     patchMedia: vi.fn(),
+    markUpgradeStarted: vi.fn(),
     ...overrides,
   }
   render(<TranscriptButton transcript={transcript} />)

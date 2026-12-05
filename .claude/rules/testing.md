@@ -6,8 +6,7 @@ paths:
 
 # Backend test suite
 
-How to run the suites and the "don't add `@pytest.mark.anyio`" rule live in the root `AGENTS.md`.
-This is the fixture chain and why each piece of it is shaped the way it is.
+How to run the suite, and the fixture chain with why each piece of it is shaped the way it is.
 
 Backend tests run on the **host** (`cd backend && uv run pytest`, or `task backend:test`) against a
 session-scoped `pgvector/pgvector:pg17` testcontainer, so Docker must be up. pytest-asyncio is in `auto`

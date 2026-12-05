@@ -6,13 +6,14 @@ import type { ReactNode } from "react"
 interface StatsPanelProps {
   id: string
   title: string
+  description?: string
   children: ReactNode
 }
 
 // A single section panel: bordered surface card + anchor id (quick-nav target) +
 // subtle entrance motion + hover polish. Centralizes the visual treatment so
 // sections stay focused on their content.
-export function StatsPanel({ id, title, children }: StatsPanelProps) {
+export function StatsPanel({ id, title, description, children }: StatsPanelProps) {
   const reduce = useReducedMotion()
   return (
     <motion.section
@@ -23,8 +24,9 @@ export function StatsPanel({ id, title, children }: StatsPanelProps) {
       viewport={{ once: true, margin: "-10%" }}
       transition={{ duration: 0.25 }}
     >
-      <div className="flex items-center justify-between gap-3 mb-4 border-b border-border pb-2">
+      <div className="mb-4 border-b border-border pb-2">
         <h2 className="text-lg font-mono font-semibold text-text-primary">{title}</h2>
+        {description && <p className="mt-1 text-xs font-mono text-text-muted">{description}</p>}
       </div>
       {children}
     </motion.section>

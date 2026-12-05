@@ -18,6 +18,7 @@ import { buildMediaActions } from "./actions"
 import { buildDownloadColumns, rowProgressStyle, sortMeta } from "./columns"
 import { useMediaActions } from "@/app/_hooks/useMediaActions"
 import { useColumnVisibility } from "@/app/_hooks/useColumnVisibility"
+import { useOfflineSupported } from "@/app/_hooks/useOfflineSupported"
 import type { ViewMode } from "@/app/_hooks/useViewMode"
 import { useAuth } from "@/app/context/AuthContext"
 import { useMediaPlayer } from "@/app/context/MediaPlayerContext"
@@ -104,6 +105,7 @@ export function MediaListView<T extends Download>({
   const { user } = useAuth()
   const { savedPositions } = useMediaPlayer()
   const { offlineMode } = useOffline()
+  const offlineSupported = useOfflineSupported()
   const dialogs = useMediaDialogs()
   const actions = useMediaActions({ patchRow, onRefresh, onTagsChange })
   const [columnVisibility] = useColumnVisibility()
@@ -139,6 +141,7 @@ export function MediaListView<T extends Download>({
         dialogs,
         compact,
         offlineMode,
+        offlineSupported,
         onClip: onClip as ((row: Download) => void) | undefined,
         onPopulateSkipped: onPopulateSkipped as
           | ((row: Download) => void)

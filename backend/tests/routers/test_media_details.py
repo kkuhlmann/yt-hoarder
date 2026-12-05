@@ -532,7 +532,7 @@ def test_patch_playback_creates_state(authenticated_client):
     assert resp.status_code == 200
     data = resp.json()
     assert data['playback_position'] == 42.5
-    assert data['access_count'] == 1
+    assert 'access_count' not in data
 
 
 def test_patch_playback_updates_existing(authenticated_client):
@@ -546,7 +546,6 @@ def test_patch_playback_updates_existing(authenticated_client):
         },
     )
 
-    # Second PATCH (> 60s later in last_accessed — triggers access_count increment)
     resp = authenticated_client.patch(
         '/media-details/1/playback',
         json={
@@ -557,30 +556,20 @@ def test_patch_playback_updates_existing(authenticated_client):
     assert resp.status_code == 200
     data = resp.json()
     assert data['playback_position'] == 20.0
-    assert data['access_count'] == 2
+    assert data['last_accessed'].startswith('2020-01-01T00:02:00')
 
 
-def test_patch_playback_debounce(authenticated_client):
-    """Access count does not increment for PATCHes within 60 seconds."""
-    # First PATCH
+def test_patch_playback_is_not_a_play(authenticated_client):
+    """Resume position is not play history: only PUT /history/sessions records a play."""
     authenticated_client.patch(
         '/media-details/2/playback',
-        json={
-            'playback_position': 5.0,
-            'last_accessed': '2020-06-01T12:00:00Z',
-        },
+        json={'playback_position': 5.0, 'last_accessed': '2020-06-01T12:00:00Z'},
     )
-
-    # Second PATCH only 10s later — should NOT increment
-    resp = authenticated_client.patch(
+    authenticated_client.patch(
         '/media-details/2/playback',
-        json={
-            'playback_position': 10.0,
-            'last_accessed': '2020-06-01T12:00:10Z',
-        },
+        json={'playback_position': 10.0, 'last_accessed': '2020-06-01T12:05:00Z'},
     )
-    assert resp.status_code == 200
-    assert resp.json()['access_count'] == 1  # Still 1, not 2
+    assert authenticated_client.get('/media-details/2').json()['play_count'] == 0
 
 
 def test_two_users_independent_playback(authenticated_client):
@@ -657,7 +646,6 @@ def test_get_media_details_includes_playback(authenticated_client):
     data = resp.json()
     assert data['playback_position'] == 55.5
     assert data['last_accessed'] is not None
-    assert data['access_count'] >= 1
 
 
 def test_get_media_details_no_playback_state(authenticated_client):
@@ -667,7 +655,7 @@ def test_get_media_details_no_playback_state(authenticated_client):
     data = resp.json()
     assert data['playback_position'] is None
     assert data['last_accessed'] is None
-    assert data['access_count'] == 0
+    assert data['play_count'] == 0
 
 
 def test_list_media_details_includes_playback(authenticated_client):
@@ -687,7 +675,7 @@ def test_list_media_details_includes_playback(authenticated_client):
     # Find media 1 in the results
     media_1 = next(r for r in records if r['id'] == 1)
     assert media_1['playback_position'] == 30.0
-    assert media_1['access_count'] >= 1
+    assert media_1['last_accessed'] is not None
 
 
 # --- Thumbnail path tests ---
@@ -819,6 +807,18 @@ def test_create_transcript_sets_task_record_user_id(monkeypatch, authenticated_c
     assert task_record.user_id == admin_id, (
         f'Expected TaskRecord.user_id={admin_id}, got {task_record.user_id}'
     )
+
+
+def test_create_transcript_asks_the_job_to_fetch_captions(monkeypatch, authenticated_client):
+    submit = _mock_orch_submit(monkeypatch)
+    monkeypatch.setattr('routers.media_details.publish_status_change', MagicMock())
+
+    response = authenticated_client.post('/media-details/transcripts/2/create')
+
+    assert response.status_code == 200, response.text
+    spec = submit.call_args.args[0]
+    assert spec.args[0]['fetch_captions'] is True
+    assert spec.args[0]['id'] == 2
 
 
 def test_retry_transcript_backfills_null_user_id(monkeypatch, authenticated_client):
