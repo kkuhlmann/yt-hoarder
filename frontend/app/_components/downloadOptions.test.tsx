@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { MediaModeSelector, formMediaFields, keepsMedia, modeFor } from "./downloadOptions"
+import {
+  MediaModeSelector,
+  OptionToggle,
+  formMediaFields,
+  keepsMedia,
+  modeFor,
+} from "./downloadOptions"
 
 afterEach(cleanup)
 
@@ -52,5 +58,22 @@ describe("MediaModeSelector", () => {
 
     fireEvent.click(radios[3])
     expect(onChange).toHaveBeenCalledWith("STREAM")
+  })
+})
+
+// Faded inactive controls fell under 4.5:1 in about half the themes; the unchosen
+// state is told apart by its missing background, not by dimming the label.
+describe("inactive controls keep full text contrast", () => {
+  it("does not dim an unchosen mode", () => {
+    render(<MediaModeSelector value="VIDEO" onChange={vi.fn()} />)
+    const audio = screen.getAllByRole("radio")[1]
+    expect(audio.className).toContain("text-text-secondary")
+    expect(audio.className).not.toMatch(/\bopacity-/)
+  })
+
+  it("does not dim an unchecked option", () => {
+    render(<OptionToggle label="Playlist" checked={false} onChange={vi.fn()} />)
+    const label = screen.getByText("Playlist").closest("label")!
+    expect(label.className).not.toMatch(/\bopacity-/)
   })
 })

@@ -3,6 +3,7 @@
 import axios from "axios"
 import { apiUrl } from "@/app/lib/api"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
   QUALITY_OPTIONS,
@@ -110,7 +111,7 @@ export function AddSubscriptionButton({
   }
 
   return (
-    <div className="space-y-3 w-full">
+    <Card className="space-y-3 w-full p-3 md:p-4">
       <div className="flex flex-col sm:flex-row gap-3">
         <Input
           type="url"
@@ -253,6 +254,6 @@ export function AddSubscriptionButton({
           </select>
         )}
       </div>
-    </div>
+    </Card>
   )
 }

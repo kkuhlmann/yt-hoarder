@@ -109,7 +109,7 @@ export function MediaModeSelector({
             "px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-mono transition-colors",
             value === mode.value
               ? "bg-matrix/10 text-matrix"
-              : "text-text-secondary opacity-70 hover:opacity-100 hover:bg-bg-surface"
+              : "text-text-secondary hover:text-text-primary hover:bg-bg-surface"
           )}
         >
           {mode.short ? (
@@ -149,7 +149,7 @@ export function OptionToggle({
         "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-mono transition-all cursor-pointer",
         checked
           ? "bg-bg-surface border border-border"
-          : "bg-transparent border border-transparent opacity-70 hover:opacity-100"
+          : "bg-transparent border border-transparent hover:border-border"
       )}
     >
       <Checkbox checked={checked} onCheckedChange={onChange} />
