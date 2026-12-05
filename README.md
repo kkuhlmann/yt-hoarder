@@ -42,7 +42,7 @@ Everything runs on your own hardware under Docker, with no external accounts and
 
 <div align="center">
 
-<img src="docs/images/hero.gif" alt="A tour of YT-Hoarder: searching transcripts, playing and clipping media, subscriptions, playlists, and themes" width="100%" />
+<img src="docs/images/hero.gif" alt="A tour of YT-Hoarder: the library, a transcript search that jumps the video to the moment it was said, a playlist with the audio visualizer, and themes" width="100%" />
 
 </div>
 
@@ -77,12 +77,22 @@ Everything runs on your own hardware under Docker, with no external accounts and
 
 ## On mobile
 
-The same interface on a phone — the list and grid layouts, with the player docked at the bottom.
-Media can also be saved to the phone and played with no connection; see [Offline mode](#offline-mode).
+The same interface on a phone: browse your library, search what was said, jump straight to that
+moment with the transcript following along, and keep a playlist going in the player docked at the
+bottom. Media can also be saved to the phone and played with no connection; see
+[Offline mode](#offline-mode).
 
 <div align="center">
 
-<img src="docs/images/mobile.png" alt="The mobile interface, in list and grid layouts" width="85%" />
+<img src="docs/images/mobile.png" alt="Four phone screens: the library grid, a transcript search, a video opened at the matching moment with its transcript, and a playlist with the player docked at the bottom" width="100%" />
+
+</div>
+
+Every theme works on the phone too.
+
+<div align="center">
+
+<img src="docs/images/mobile-themes.png" alt="The library on a phone in four themes: Matrix, Synthwave, macOS Light, and Amber CRT" width="100%" />
 
 </div>
 
