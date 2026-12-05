@@ -902,7 +902,7 @@ async def set_rating(
     """Set or update a rating for a media item."""
     if body.rating < 1 or body.rating > 5:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail='Rating must be between 1 and 5',
         )
     rating = await ratings_repo.upsert_rating(user_id, id, body.rating)

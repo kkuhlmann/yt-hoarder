@@ -10,6 +10,7 @@ from sqlmodel import SQLModel
 from testcontainers.community.postgres import PostgresContainer
 
 import rate_limit
+from config import settings
 from database import db
 from models import (
     Clip,
@@ -235,6 +236,19 @@ def _fast_bcrypt():
     real_gensalt = bcrypt.gensalt
     mp = pytest.MonkeyPatch()  # the monkeypatch fixture is function-scoped
     mp.setattr(bcrypt, 'gensalt', lambda rounds=12, prefix=b'2b': real_gensalt(4, prefix))
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _test_secret_key():
+    """Sign test JWTs with a 32-byte key, as a real deployment must.
+
+    Without config.yml the suite would sign with the 23-byte sample value, which the
+    app refuses to boot on and PyJWT warns about on every decode.
+    """
+    mp = pytest.MonkeyPatch()
+    mp.setattr(settings.auth, 'secret_key', 'test-secret-key-0123456789abcdef')
     yield
     mp.undo()
 
