@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     Sequence,
     String,
+    TypeDecorator,
     UniqueConstraint,
     text,
 )
@@ -92,6 +93,31 @@ class AudioQuality(str, Enum):
     K96 = '96K'
     K64 = '64K'
     K48 = '48K'
+
+
+class EnumString(TypeDecorator):
+    """A plain VARCHAR holding a str-Enum's value, loaded back as the enum member.
+
+    A bare `String` column hands back `str`, so a row serialized through its model trips
+    Pydantic's enum-field warning. A value no member matches loads as the raw string
+    rather than failing the whole query.
+    """
+
+    impl = String
+    cache_ok = True
+
+    def __init__(self, enum_class: type[Enum]):
+        super().__init__()
+        self.enum_class = enum_class
+
+    def process_bind_param(self, value, dialect):  # noqa: ARG002
+        return value.value if isinstance(value, Enum) else value
+
+    def process_result_value(self, value, dialect):  # noqa: ARG002
+        try:
+            return self.enum_class(value) if value is not None else None
+        except ValueError:
+            return value
 
 
 class SourceType(str, Enum):
@@ -294,8 +320,10 @@ class Subscription(SQLModel, table=True):
     max_duration_seconds: int | None = None
     job_type: JobType | None = None
     generate_transcript: bool = False
-    download_quality: DownloadQuality = Field(default=DownloadQuality.BEST, sa_type=String)
-    audio_quality: AudioQuality = Field(default=AudioQuality.BEST, sa_type=String)
+    download_quality: DownloadQuality = Field(
+        default=DownloadQuality.BEST, sa_type=EnumString(DownloadQuality)
+    )
+    audio_quality: AudioQuality = Field(default=AudioQuality.BEST, sa_type=EnumString(AudioQuality))
     created_at: datetime = Field(default_factory=lambda: utc_now())
 
     # User who created this subscription (nullable for backward compatibility)
@@ -321,8 +349,10 @@ class DownloadJob(SQLModel, table=True):
     title: str | None = None
     job_type: JobType = JobType.NORMAL_DOWNLOAD
     generate_transcript: bool = False
-    download_quality: DownloadQuality = Field(default=DownloadQuality.BEST, sa_type=String)
-    audio_quality: AudioQuality = Field(default=AudioQuality.BEST, sa_type=String)
+    download_quality: DownloadQuality = Field(
+        default=DownloadQuality.BEST, sa_type=EnumString(DownloadQuality)
+    )
+    audio_quality: AudioQuality = Field(default=AudioQuality.BEST, sa_type=EnumString(AudioQuality))
     existing_media_details_id: int | None = None
     created_at: datetime = Field(default_factory=lambda: utc_now())
 

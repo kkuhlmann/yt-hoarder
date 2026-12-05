@@ -1,7 +1,8 @@
 import pytest
+from sqlalchemy import text
 
 from database import db
-from models import JobType, MediaType, Subscription
+from models import AudioQuality, DownloadQuality, JobType, MediaType, Subscription
 
 DUP_URL = 'https://www.youtube.com/@DupChannel'
 
@@ -89,6 +90,51 @@ def test_update_subscription_enabled(authenticated_client):
     response = authenticated_client.put('/subscriptions/1', json={'enabled': True})
     assert response.status_code == 201
     assert response.json()['enabled'] is True
+
+
+def _load_subscription(id):
+    with db.sync_session() as session:
+        return session.get(Subscription, id)
+
+
+def test_update_subscription_quality_loads_back_as_the_enum(authenticated_client):
+    response = authenticated_client.put(
+        '/subscriptions/1', json={'download_quality': '720P', 'audio_quality': '64K'}
+    )
+    assert response.status_code == 201
+    assert (response.json()['download_quality'], response.json()['audio_quality']) == (
+        '720P',
+        '64K',
+    )
+
+    sub = _load_subscription(1)
+    assert sub.download_quality is DownloadQuality.Q720P
+    assert sub.audio_quality is AudioQuality.K64
+
+
+@pytest.mark.parametrize(
+    'body',
+    [{'download_quality': '4K'}, {'audio_quality': 'loud'}, {'download_quality': None}],
+)
+def test_update_subscription_rejects_an_unknown_quality(authenticated_client, body):
+    response = authenticated_client.put('/subscriptions/1', json=body)
+
+    assert response.status_code == 422
+    assert next(iter(body)) in response.json()['detail']
+    sub = _load_subscription(1)
+    assert (sub.download_quality, sub.audio_quality) == (DownloadQuality.BEST, AudioQuality.BEST)
+
+
+@pytest.mark.filterwarnings('ignore:Pydantic serializer warnings')
+def test_a_quality_no_member_matches_still_loads(authenticated_client):
+    with db.sync_session() as session:
+        session.execute(text("UPDATE subscriptions SET download_quality = 'LEGACY' WHERE id = 1"))
+        session.commit()
+
+    response = authenticated_client.get('/subscriptions/1')
+
+    assert response.status_code == 200
+    assert response.json()['download_quality'] == 'LEGACY'
 
 
 def test_delete_subscription(authenticated_client):
