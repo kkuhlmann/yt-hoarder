@@ -99,11 +99,37 @@ export const THEME_PAIRS: ThemePair[] = [
   { fg: "--text-secondary", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated"], min: 4.5 },
   { fg: "--text-primary", bg: ["--bg-terminal", "--bg-surface", "--bg-elevated"], min: 4.5 },
   { fg: "--matrix-green", bg: ["--bg-terminal"], tint: { color: "--matrix-green", alpha: 0.2 }, min: 4.5 },
-  { fg: "--matrix-green", bg: ["--bg-surface"], min: 4.5 },
+  { fg: "--matrix-green", bg: ["--bg-terminal", "--bg-surface"], min: 4.5 },
   { fg: "--matrix-green", bg: ["--bg-elevated"], min: 3 },
   { fg: "--status-error", bg: ["--bg-terminal", "--dialog-bg"], tint: { color: "--status-error", alpha: 0.2 }, min: 4.5 },
-  { fg: "--status-error", bg: ["--bg-surface"], min: 4.5 },
+  { fg: "--status-error", bg: ["--bg-terminal", "--bg-surface", "--dialog-bg"], min: 4.5 },
   { fg: "--status-error", bg: ["--bg-elevated"], min: 3 },
   { fg: "--primary-foreground", bg: ["--primary"], min: 4.5 },
   { fg: "--status-warning", bg: ["--card-bg", "--bg-terminal"], min: 3 },
+  { fg: "--text-primary", bg: ["--bg-terminal"], tint: { color: "--status-warning", alpha: 0.2 }, min: 4.5 },
 ]
+
+type TintedColour = "--status-error" | "--matrix-green"
+
+/**
+ * Themes whose tinted buttons (`bg-status-error/20`, `bg-matrix/20`) a rule at the end of
+ * `globals.css` draws solid, because no shade of the colour reads on its own tint without
+ * losing its hue. Their tinted pair isn't checked; their plain pairs still are.
+ */
+export const SOLID_BUTTONS: Record<string, TintedColour[]> = {
+  cde: ["--matrix-green"],
+  irix: ["--status-error", "--matrix-green"],
+  kazaa: ["--status-error", "--matrix-green"],
+  lavender: ["--matrix-green"],
+  lisafrank: ["--status-error"],
+  minecraft: ["--status-error", "--matrix-green"],
+  napster: ["--status-error", "--matrix-green"],
+  neopets: ["--status-error"],
+  nextstep: ["--status-error"],
+  nord: ["--status-error"],
+}
+
+export function pairsFor(theme: string): ThemePair[] {
+  const solid = SOLID_BUTTONS[theme] ?? []
+  return THEME_PAIRS.filter((p) => !(p.tint && solid.includes(p.fg as TintedColour)))
+}

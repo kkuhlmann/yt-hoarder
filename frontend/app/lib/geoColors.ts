@@ -9,3 +9,23 @@ export const GEO_DEFAULT_COLORS = {
   secondary: "#ffff00",
   accent: "#00bfff",
 }
+
+const RETIRED_DEFAULT_PRIMARY = "#ff1493"
+
+export type GeoColors = typeof GEO_DEFAULT_COLORS
+
+/**
+ * Reads the colours ThemePicker saved, filling gaps from the defaults. A stored primary equal
+ * to the retired default becomes the current one: the picker saves all three colours whenever
+ * any changes, so that value is almost never a choice.
+ */
+export function parseStoredGeoColors(raw: string | null): GeoColors {
+  if (!raw) return GEO_DEFAULT_COLORS
+  try {
+    const stored = { ...GEO_DEFAULT_COLORS, ...JSON.parse(raw) }
+    if (stored.primary.toLowerCase() === RETIRED_DEFAULT_PRIMARY) stored.primary = GEO_DEFAULT_COLORS.primary
+    return stored
+  } catch {
+    return GEO_DEFAULT_COLORS
+  }
+}

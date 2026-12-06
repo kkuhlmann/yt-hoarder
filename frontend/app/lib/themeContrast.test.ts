@@ -5,8 +5,9 @@ import {
   composite,
   contrast,
   parseThemes,
+  pairsFor,
   resolveColor,
-  THEME_PAIRS,
+  SOLID_BUTTONS,
   type RGBA,
 } from "./themeContrast"
 import { GEO_DEFAULT_COLORS } from "./geoColors"
@@ -14,13 +15,10 @@ import { GEO_DEFAULT_COLORS } from "./geoColors"
 const css = readFileSync(path.join(__dirname, "../globals.css"), "utf8")
 const themes = parseThemes(css)
 
-// Pairs a theme can't meet through its variables, overridden by a rule at the end of
-// globals.css instead. --status-error tints its own button background, and on these
-// mid-tone themes no shade of it reads on that tint, so their destructive button is solid.
-const STATIC_EXCEPTIONS: Record<string, string[]> = {
-  irix: ["--status-error"],
-  lisafrank: ["--status-error"],
-  nextstep: ["--status-error"],
+// Themes whose accent or error colour is muted by design.
+const DESIGNED_MUTED: Record<string, string[]> = {
+  "--status-error": ["gameboy", "hotdog", "irix", "lisafrank"],
+  "--matrix-green": ["bios", "blueprint", "gameboy", "irix", "macclassic", "newspaper", "nextstep"],
 }
 
 describe("colour helpers", () => {
@@ -61,11 +59,10 @@ function failuresFor(theme: string): Failure[] {
   const vars = themes[theme]
   const out: Failure[] = []
   const hex = (c: RGBA) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")
-  for (const pair of THEME_PAIRS) {
-    if (STATIC_EXCEPTIONS[theme]?.includes(pair.fg)) continue
+  for (const pair of pairsFor(theme)) {
     const fg = resolveColor(vars[pair.fg] ?? "", vars)
-    const base = resolveColor(vars["--bg-void"] ?? "", vars)
-    if (!fg || !base) continue
+    const base = resolveColor(vars["--bg-void"] ?? "", vars) ?? [255, 255, 255, 1]
+    if (!fg) continue
     for (const bgVar of pair.bg) {
       const raw = resolveColor(vars[bgVar] ?? "", vars)
       if (!raw) continue
@@ -98,8 +95,24 @@ describe("button colour pairs meet WCAG AA", () => {
     expect(failuresFor(theme)).toEqual([])
   })
 
-  it.each(Object.keys(STATIC_EXCEPTIONS))("%s overrides its destructive button", (theme) => {
-    const rule = new RegExp(`\\[data-theme="${theme}"\\] button\\.bg-status-error\\\\/20[^{]*\\{[^}]*background-color`)
-    expect(css).toMatch(rule)
+  it.each(Object.entries(SOLID_BUTTONS).flatMap(([t, fgs]) => fgs.map((fg) => [t, fg])))(
+    "%s draws its %s buttons solid",
+    (theme, fg) => {
+      const cls = fg === "--status-error" ? "bg-status-error" : "bg-matrix"
+      const rule = new RegExp(`\\[data-theme="${theme}"\\] button\\.${cls}\\\\/20[^{]*\\{[^}]*background-color`)
+      expect(css).toMatch(rule)
+    }
+  )
+
+  // A colour pushed to near white or black to clear its own tint stops reading as an error
+  // or an accent everywhere else it is used; such a theme draws those buttons solid instead.
+  it.each(Object.keys(themes))("%s keeps its accent and error hues", (theme) => {
+    const vars = themes[theme]
+    const chroma = (c: RGBA) => Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])
+    for (const v of ["--status-error", "--matrix-green"]) {
+      if (DESIGNED_MUTED[v].includes(theme)) continue
+      const c = resolveColor(vars[v] ?? "", vars)
+      if (c) expect(chroma(c), `${theme} ${v} ${vars[v]}`).toBeGreaterThanOrEqual(48)
+    }
   })
 })

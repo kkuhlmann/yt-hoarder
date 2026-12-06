@@ -1267,7 +1267,7 @@
   --scrollbar-border: none;
 
   --status-success: #A3BE8C;
-  --status-error: #E3BBBF;
+  --status-error: #D9A2A7;
   --status-warning: #EBCB8B;
   --status-info: #88C0D0;
   --status-queued: #B48EAD;
@@ -1373,7 +1373,7 @@
   --scrollbar-border: 1px solid #333333;
 
   --status-success: #55CC55;
-  --status-error: #FFF5F5;
+  --status-error: #FF8B8B;
   --status-warning: #FFBB33;
   --status-info: #55AAFF;
   --status-queued: #CC88FF;
@@ -2479,7 +2479,7 @@
   --bg-surface: #2C313A;
   --bg-elevated: #353B45;
 
-  --text-primary: #ABB2BF;
+  --text-primary: #B6BCC7;
   --text-secondary: #9EA6B5;
   --text-muted: #939AA9;
   --border-color: #3E4451;
@@ -2575,7 +2575,7 @@
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #29113A;
+  --matrix-green: #431C60;
   --matrix-bright: #9050C0;
   --matrix-dim: #502080;
   --matrix-glow: rgba(112, 48, 160, 0.25);
@@ -2963,7 +2963,7 @@
   --scrollbar-border: none;
 
   --status-success: #4ADE80;
-  --status-error: #FFDEDE;
+  --status-error: #FF8686;
   --status-warning: #FFD700;
   --status-info: #60A5FA;
   --status-queued: #A090C0;
@@ -3539,7 +3539,7 @@
   --bg-surface: #1A0000;
   --bg-elevated: #260000;
 
-  --text-primary: #FF0000;
+  --text-primary: #FF3B3B;
   --text-secondary: #DB4A4A;
   --text-muted: #B26363;
   --border-color: #4D0000;
@@ -4553,7 +4553,7 @@
   --scrollbar-border: 2px solid #FFFF00;
 
   --status-success: #00FF66;
-  --status-error: #FFEBEB;
+  --status-error: #FFCCCC;
   --status-warning: #FFFF00;
   --status-info: #00FFFF;
   --status-queued: #FFD0FF;
@@ -5013,7 +5013,7 @@
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #FAFAFF;
+  --matrix-green: #CCCCFF;
   --matrix-bright: #DDDDFF;
   --matrix-dim: #AAAADD;
   --matrix-glow: rgba(204, 204, 255, 0.25);
@@ -5083,7 +5083,7 @@
   --scrollbar-border: 1px solid #405868;
 
   --status-success: #55BB55;
-  --status-error: #FFF1F1;
+  --status-error: #FFCCCC;
   --status-warning: #DDAA44;
   --status-info: #5588DD;
   --status-queued: #8888CC;
@@ -6391,7 +6391,7 @@
   --font-sans: "Tahoma", "Arial", "Helvetica Neue", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #CCEEEE;
+  --matrix-green: #30BABA;
   --matrix-bright: #33CCCC;
   --matrix-dim: #008888;
   --matrix-glow: rgba(0, 170, 170, 0.25);
@@ -6461,7 +6461,7 @@
   --scrollbar-border: 1px solid #334455;
 
   --status-success: #33CC66;
-  --status-error: #FFDFDF;
+  --status-error: #FF8484;
   --status-warning: #FFBB33;
   --status-info: #00AAAA;
   --status-queued: #708090;
@@ -7557,7 +7557,7 @@
   --font-sans: "Arial", "Helvetica Neue", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #BECFED;
+  --matrix-green: #7198D8;
   --matrix-bright: #6699EE;
   --matrix-dim: #2C5AA0;
   --matrix-glow: rgba(68, 119, 204, 0.25);
@@ -7627,7 +7627,7 @@
   --scrollbar-border: none;
 
   --status-success: #44AA44;
-  --status-error: #EFC3C3;
+  --status-error: #DB7C7C;
   --status-warning: #DDAA33;
   --status-info: #2C5AA0;
   --status-queued: #777777;
@@ -7875,7 +7875,7 @@
   --font-sans: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Courier New", monospace;
 
-  --matrix-green: #061606;
+  --matrix-green: #073A07;
   --matrix-bright: #2D7D2D;
   --matrix-dim: #0E3D0E;
   --matrix-glow: rgba(26, 92, 26, 0.25);
@@ -7885,7 +7885,7 @@
   --bg-surface: #D4B47A;
   --bg-elevated: #B89460;
 
-  --text-primary: #3B2E1A;
+  --text-primary: #3A2E1A;
   --text-secondary: #3A2F1F;
   --text-muted: #443C2F;
   --border-color: #7A6A4A;
@@ -7945,7 +7945,7 @@
   --scrollbar-border: 1px solid #5A4830;
 
   --status-success: #2D7D2D;
-  --status-error: #2A0505;
+  --status-error: #7C0F0F;
   --status-warning: #665519;
   --status-info: #5599DD;
   --status-queued: #8A7A60;
@@ -7991,7 +7991,7 @@
   --bg-surface: #003600;
   --bg-elevated: #004400;
 
-  --text-primary: #58B958;
+  --text-primary: #65BF65;
   --text-secondary: #72B372;
   --text-muted: #6EA26E;
   --border-color: #226622;
@@ -8405,7 +8405,7 @@
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
 
-  --matrix-green: #4D446C;
+  --matrix-green: #6C5F98;
   --matrix-bright: #9A8CC8;
   --matrix-dim: #5E5090;
   --matrix-glow: rgba(124, 109, 175, 0.2);
@@ -8486,7 +8486,7 @@
   --card-foreground: 260 33% 19%;
   --popover: 0 0% 100%;
   --popover-foreground: 260 33% 19%;
-  --primary: 252 23% 54%;
+  --primary: 251 22% 53%;
   --primary-foreground: 0 0% 100%;
   --secondary: 268 20% 85%;
   --secondary-foreground: 260 33% 19%;
@@ -10300,10 +10300,10 @@
 }
 
 /* ============================================================
-   SOLID DESTRUCTIVE BUTTONS
-   The destructive variant tints its background with its own text colour
-   (bg-status-error/20). On these mid-tone themes no shade of --status-error
-   reads on that tint, so the button is solid red with white text instead.
+   SOLID TINTED BUTTONS
+   Destructive buttons and active toggles tint their background with their own text colour
+   (bg-status-error/20, bg-matrix/20). In these themes no shade of the colour
+   reads on that tint and still looks like itself, so the button is solid.
    ============================================================ */
 [data-theme="irix"] button.bg-status-error\/20 {
   background-color: #A82828;
@@ -10319,4 +10319,65 @@
   background-color: #AA2222;
   border-color: #AA2222;
   color: #FFFFFF;
+}
+[data-theme="cde"] button.bg-matrix\/20,
+[data-theme="cde"] button.bg-matrix\/10 {
+  background-color: var(--matrix-green);
+  border-color: var(--matrix-green);
+  color: #FFFFFF;
+}
+[data-theme="irix"] button.bg-matrix\/20,
+[data-theme="irix"] button.bg-matrix\/10 {
+  background-color: var(--matrix-green);
+  border-color: var(--matrix-green);
+  color: #000000;
+}
+[data-theme="kazaa"] button.bg-status-error\/20 {
+  background-color: var(--status-error);
+  border-color: var(--status-error);
+  color: #000000;
+}
+[data-theme="kazaa"] button.bg-matrix\/20,
+[data-theme="kazaa"] button.bg-matrix\/10 {
+  background-color: var(--matrix-green);
+  border-color: var(--matrix-green);
+  color: #000000;
+}
+[data-theme="lavender"] button.bg-matrix\/20,
+[data-theme="lavender"] button.bg-matrix\/10 {
+  background-color: var(--matrix-green);
+  border-color: var(--matrix-green);
+  color: #FFFFFF;
+}
+[data-theme="minecraft"] button.bg-status-error\/20 {
+  background-color: var(--status-error);
+  border-color: var(--status-error);
+  color: #FFFFFF;
+}
+[data-theme="minecraft"] button.bg-matrix\/20,
+[data-theme="minecraft"] button.bg-matrix\/10 {
+  background-color: var(--matrix-green);
+  border-color: var(--matrix-green);
+  color: #FFFFFF;
+}
+[data-theme="napster"] button.bg-status-error\/20 {
+  background-color: var(--status-error);
+  border-color: var(--status-error);
+  color: #000000;
+}
+[data-theme="napster"] button.bg-matrix\/20,
+[data-theme="napster"] button.bg-matrix\/10 {
+  background-color: var(--matrix-green);
+  border-color: var(--matrix-green);
+  color: #000000;
+}
+[data-theme="neopets"] button.bg-status-error\/20 {
+  background-color: var(--status-error);
+  border-color: var(--status-error);
+  color: #000000;
+}
+[data-theme="nord"] button.bg-status-error\/20 {
+  background-color: var(--status-error);
+  border-color: var(--status-error);
+  color: #000000;
 }
