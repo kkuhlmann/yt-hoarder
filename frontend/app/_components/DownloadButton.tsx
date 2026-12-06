@@ -3,6 +3,7 @@
 import axios from "axios"
 import { apiUrl, errorMessage } from "@/app/lib/api"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
   QUALITY_OPTIONS,
@@ -58,7 +59,7 @@ export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
   }
 
   return (
-    <div className="space-y-3 w-full">
+    <Card className="space-y-3 w-full p-3 md:p-4">
       <div className="flex flex-col sm:flex-row gap-3">
         <Input
           placeholder="Paste video URL..."
@@ -138,6 +139,6 @@ export function DownloadButton({ options, setOptions }: DownloadOptionsProps) {
           </select>
         )}
       </div>
-    </div>
+    </Card>
   )
 }

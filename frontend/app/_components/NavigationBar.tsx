@@ -12,7 +12,6 @@ import {
   QueueListIcon,
   ChartBarIcon,
   Cog6ToothIcon,
-  EyeIcon,
   UserCircleIcon,
 } from "@heroicons/react/24/outline"
 import { useEffect, useState, useCallback } from "react"
@@ -26,6 +25,7 @@ import { OfflineStorageDialog } from "@/app/_components/OfflineStorageDialog"
 import { useOfflineSupported } from "@/app/_hooks/useOfflineSupported"
 import { MobileNavMenu } from "@/app/_components/MobileNavMenu"
 import { ThemePicker } from "@/app/_components/ThemePicker"
+import { AdminModeToggle } from "@/app/_components/AdminModeToggle"
 import { ChangePasswordDialog } from "@/app/_components/auth/ChangePasswordDialog"
 import { AccessTokensDialog } from "@/app/_components/auth/AccessTokensDialog"
 import {
@@ -185,7 +185,7 @@ export function NavigationBar() {
   )
 
   return (
-    <nav className="sticky top-0 z-40 w-full border-b border-border bg-bg-terminal/95 backdrop-blur-sm supports-backdrop-filter:bg-bg-terminal/60">
+    <nav className="sticky top-0 z-40 w-full border-b border-border bg-bg-terminal/95 backdrop-blur-sm">
       {/* Standalone iOS draws the page under the status bar (viewportFit cover +
           black-translucent, layout.tsx); light themes paint this dark in globals.css
           so the white clock stays legible. */}
@@ -237,19 +237,7 @@ export function NavigationBar() {
             {user && (
               <>
                 {user.is_admin && !offlineMode && (
-                  <button
-                    onClick={() => setAdminMode(!adminMode)}
-                    className={cn(
-                      "hidden sm:flex items-center gap-1 px-2 py-1 text-xs font-mono rounded transition-colors",
-                      adminMode
-                        ? "bg-status-warning/20 text-status-warning border border-status-warning/30"
-                        : "text-text-muted hover:text-text-secondary"
-                    )}
-                    title={adminMode ? "Admin view: seeing all users' data" : "Toggle admin view"}
-                  >
-                    <EyeIcon className="w-3.5 h-3.5" />
-                    {adminMode && <span>Admin</span>}
-                  </button>
+                  <AdminModeToggle active={adminMode} onToggle={() => setAdminMode(!adminMode)} />
                 )}
                 {storageLimit !== null && storageUsed !== null && (
                   <span

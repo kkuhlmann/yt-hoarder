@@ -5,14 +5,11 @@ import axios from "axios"
 import toast from "react-hot-toast"
 import { apiUrl, errorMessage } from "@/app/lib/api"
 import { useAuth } from "@/app/context/AuthContext"
+import { GEO_DEFAULT_COLORS, parseStoredGeoColors } from "@/app/lib/geoColors"
 
 const COLOR_STORAGE_KEY = "geo-theme-colors"
 
-const DEFAULTS = {
-  primary: "#ff1493",
-  secondary: "#ffff00",
-  accent: "#00bfff",
-}
+const DEFAULTS = GEO_DEFAULT_COLORS
 
 type ThemeColors = typeof DEFAULTS
 
@@ -57,13 +54,7 @@ function applyColors(colors: ThemeColors) {
 
 function loadColors(): ThemeColors {
   if (typeof window === "undefined") return DEFAULTS
-  try {
-    const stored = localStorage.getItem(COLOR_STORAGE_KEY)
-    if (stored) return { ...DEFAULTS, ...JSON.parse(stored) }
-  } catch {
-    // ignore
-  }
-  return DEFAULTS
+  return parseStoredGeoColors(localStorage.getItem(COLOR_STORAGE_KEY))
 }
 
 function saveColors(colors: ThemeColors) {
