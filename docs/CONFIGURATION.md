@@ -22,6 +22,9 @@ Settings can also be supplied as environment variables in double-underscore nota
 key present in `config.yml` always wins. Under Docker they must additionally be added to the compose
 file's `environment:` block to reach the container at all.
 
+**Whisper model.** `transcription.whisper_model` ranges from `tiny.en` (fast, about 1 GB) to `large`
+(best, about 10 GB). Transcription is CPU-bound and slower on ARM, so pick a smaller model there.
+
 ## Live settings (Settings tab)
 
 These are stored in the database rather than `config.yml`, are edited from the **Settings** tab, and
@@ -78,6 +81,20 @@ YT-Hoarder can serve an [MCP](https://modelcontextprotocol.io) endpoint so an AI
 yourself can research your transcript library: *"What did this channel say about X in 2025?"*,
 answered with a summary, citations, upload dates and links to the exact second. The app never calls
 an AI service; connect whichever MCP client you like, such as Claude Code, LM Studio or Cursor.
+With a local model in LM Studio, the whole loop stays on your hardware.
+
+Questions it handles well:
+
+> *What has this podcast said about interest rates since 2024, and has its view changed?*
+>
+> *Find the episode where they interviewed the author of this book, and quote what they said about it.*
+>
+> *Compare how these three channels covered the launch.*
+
+The agent resolves the channels and dates you mention against the library, runs several searches by
+meaning and by exact name, and reads around each passage before quoting it. Subscribe to channels as
+[Transcript only](USAGE.md#transcripts) to make their whole back catalogue researchable without
+storing any of the media.
 
 **On or off.** `setup.sh` turns it on unless you pass `--no-mcp` or answer no to its prompt;
 nothing can connect until a user creates a token. An install whose `config.yml` predates MCP has no
