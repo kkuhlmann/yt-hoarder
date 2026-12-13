@@ -2,8 +2,6 @@
 
 <div align="center">
 
-<img src="docs/images/logo-banner.png" alt="YT-Hoarder logo" width="65%" />
-
 # YT-Hoarder
 
 **Self-hosted YouTube download manager with automatic subscriptions, local AI transcription, and search across the spoken content of your library — by you, or by an AI agent you connect.**
@@ -37,14 +35,12 @@ hardware under Docker, with no external accounts and no cloud dependency.
 |---|---|
 | **Built&#8209;in&nbsp;player** | Resumes where you left off and keeps playing while you browse |
 | **Mobile&nbsp;&amp;&nbsp;offline** | Built for phones too; save media to the device and play it [offline](docs/OFFLINE.md) |
-| **Stream&nbsp;only** | Keep a video in your library and watch it through YouTube, without downloading |
 | **Clipping** | Cut frame-accurate clips on a waveform, even from videos you never downloaded |
 | **70+&nbsp;themes** | Retro terminal to modern light and dark, with an optional audio visualizer |
 
 | Search | |
 |---|---|
 | **Transcripts** | Captions or Whisper run on your machine; search what was said and jump there |
-| **Transcript&nbsp;only** | Make a whole channel searchable without keeping its media |
 | **AI&nbsp;research** | Connect your own AI agent over MCP to research the library, with citations |
 
 | Organize | |
