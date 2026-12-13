@@ -20,6 +20,8 @@ FORCE_INDEX = (
     "SELECT set_config('enable_seqscan', 'off', true), set_config('enable_sort', 'off', true)"
 )
 
+ITERATIVE_SCAN_OFF = "SELECT set_config('hnsw.iterative_scan', 'off', true)"
+
 
 @pytest.fixture(autouse=True)
 def _clear_search_cache():
@@ -39,6 +41,9 @@ def index_path(monkeypatch):
         await session.execute(text(FORCE_INDEX))
         if state['iterative']:
             await real(session, depth)
+        else:
+            # pgvector 1.0 turned the iterative scan on by default.
+            await session.execute(text(ITERATIVE_SCAN_OFF))
 
     monkeypatch.setattr(transcript_service, '_use_iterative_index_scan', forced)
     return state
@@ -132,6 +137,10 @@ async def test_iterative_scan_settings_last_only_for_the_transaction(pgvector_sc
     async with db._async_engine.connect() as conn:
         # Loading pgvector first registers its settings, so their defaults can be read.
         await conn.execute(text("SELECT '[1]'::vector"))
+        defaults = [
+            await setting(conn, 'hnsw.ef_search'),
+            await setting(conn, 'hnsw.iterative_scan'),
+        ]
         await conn.commit()
 
         await transcript_service._use_iterative_index_scan(conn, 400)
@@ -139,8 +148,10 @@ async def test_iterative_scan_settings_last_only_for_the_transaction(pgvector_sc
         assert await setting(conn, 'hnsw.iterative_scan') == 'strict_order'
         await conn.commit()
 
-        assert await setting(conn, 'hnsw.ef_search') == '40'
-        assert await setting(conn, 'hnsw.iterative_scan') == 'off'
+        assert [
+            await setting(conn, 'hnsw.ef_search'),
+            await setting(conn, 'hnsw.iterative_scan'),
+        ] == defaults
 
 
 @pytest.mark.parametrize(('depth', 'expected'), [(5, 40), (400, 400), (5000, 1000)])

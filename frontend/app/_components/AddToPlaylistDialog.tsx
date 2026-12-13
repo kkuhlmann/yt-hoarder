@@ -47,7 +47,7 @@ function AddToPlaylistForm({
   const { syncPlaylistQueue } = useMediaPlayer()
   const [playlists, setPlaylists] = useState<Playlist[]>([])
   const [search, setSearch] = useState("")
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState<number | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [adding, setAdding] = useState(false)
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [newPlaylistName, setNewPlaylistName] = useState("")
@@ -96,41 +96,85 @@ function AddToPlaylistForm({
       return aIsMember - bIsMember
     })
 
+  const toggleSelected = (playlistId: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(playlistId)) next.delete(playlistId)
+      else next.add(playlistId)
+      return next
+    })
+  }
+
   const handleAddToPlaylist = async () => {
-    if (!selectedPlaylistId) return
+    const targetIds = [...selectedIds]
+    if (targetIds.length === 0) return
 
     setAdding(true)
-    try {
+    const results = await Promise.allSettled(
+      targetIds.map((playlistId) =>
+        bulkMode
+          ? axios.post(apiUrl(`/playlists/${playlistId}/media/bulk`), {
+              media_details_ids: mediaDetailsIds,
+            })
+          : axios.post(apiUrl(`/playlists/${playlistId}/media`), {
+              media_details_id: mediaDetailsIds[0],
+            })
+      )
+    )
+    setAdding(false)
+
+    const done: number[] = []
+    let failed = 0
+    let added = 0
+    let alreadyPresent = 0
+    let invalid = 0
+    results.forEach((result, i) => {
+      if (result.status === "fulfilled") {
+        done.push(targetIds[i])
+        if (bulkMode) {
+          added += result.value.data.added
+          alreadyPresent += result.value.data.already_present
+          invalid += result.value.data.invalid
+        }
+      } else if (
+        !bulkMode &&
+        axios.isAxiosError(result.reason) &&
+        result.reason.response?.status === 400
+      ) {
+        // The single-item endpoint answers 400 when the track is already there.
+        done.push(targetIds[i])
+        alreadyPresent += 1
+      } else {
+        failed += 1
+      }
+    })
+
+    // Deliberately absent from handleCreateAndAdd: a playlist created in that
+    // same handler can never be the one already playing.
+    done.forEach((playlistId) => syncPlaylistQueue(playlistId))
+
+    if (done.length > 0) {
+      const playlistsLabel = `${done.length} playlist${done.length === 1 ? "" : "s"}`
       if (bulkMode) {
-        const res = await axios.post(
-          apiUrl(`/playlists/${selectedPlaylistId}/media/bulk`),
-          { media_details_ids: mediaDetailsIds }
-        )
-        const { added, already_present: alreadyPresent, invalid } = res.data
-        const parts = [`Added ${added}`]
-        if (alreadyPresent) parts.push(`${alreadyPresent} already in playlist`)
+        const parts = [`Added ${added} to ${playlistsLabel}`]
+        if (alreadyPresent) parts.push(`${alreadyPresent} already present`)
         if (invalid) parts.push(`${invalid} skipped`)
         toast.success(parts.join(", "))
+      } else if (alreadyPresent === done.length) {
+        toast.success("Already in playlist")
       } else {
-        await axios.post(
-          apiUrl(`/playlists/${selectedPlaylistId}/media`),
-          { media_details_id: mediaDetailsIds[0] }
-        )
-        toast.success("Added to playlist")
+        toast.success(`Added to ${playlistsLabel}`)
       }
-      // Deliberately absent from handleCreateAndAdd: a playlist created in that
-      // same handler can never be the one already playing.
-      syncPlaylistQueue(selectedPlaylistId)
-      onOpenChange(false)
-    } catch (error: unknown) {
-      if (axios.isAxiosError(error) && error.response?.status === 400) {
-        toast.error("Already in playlist")
-      } else {
-        toast.error("Failed to add to playlist")
-      }
-    } finally {
-      setAdding(false)
     }
+
+    if (failed === 0) {
+      onOpenChange(false)
+      return
+    }
+
+    toast.error(`Failed to add to ${failed} playlist${failed === 1 ? "" : "s"}`)
+    setSelectedIds((prev) => new Set([...prev].filter((id) => !done.includes(id))))
+    if (!bulkMode) setMemberOf((prev) => new Set([...prev, ...done]))
   }
 
   const handleCreateAndAdd = async () => {
@@ -232,18 +276,21 @@ function AddToPlaylistForm({
               <div className="divide-y divide-border/50">
                 {filteredPlaylists.map((playlist) => {
                   const alreadyAdded = memberOf.has(playlist.id)
+                  const selected = !alreadyAdded && selectedIds.has(playlist.id)
                   return (
                     <button
                       key={playlist.id}
+                      type="button"
+                      aria-pressed={alreadyAdded ? undefined : selected}
                       onClick={() => {
-                        if (!alreadyAdded) setSelectedPlaylistId(playlist.id)
+                        if (!alreadyAdded) toggleSelected(playlist.id)
                       }}
                       className={cn(
                         "w-full px-4 py-3 text-left transition-colors",
                         alreadyAdded
                           ? "opacity-50 cursor-default"
                           : "hover:bg-bg-surface/50",
-                        !alreadyAdded && selectedPlaylistId === playlist.id && "bg-matrix/10"
+                        selected && "bg-matrix/10"
                       )}
                     >
                       <div className="flex items-center justify-between">
@@ -263,7 +310,7 @@ function AddToPlaylistForm({
                             <CheckIcon className="h-4 w-4" />
                             Added
                           </span>
-                        ) : selectedPlaylistId === playlist.id ? (
+                        ) : selected ? (
                           <CheckIcon className="h-5 w-5 text-matrix" />
                         ) : null}
                       </div>
@@ -295,9 +342,13 @@ function AddToPlaylistForm({
             </Button>
             <Button
               onClick={handleAddToPlaylist}
-              disabled={adding || !selectedPlaylistId || memberOf.has(selectedPlaylistId!)}
+              disabled={adding || selectedIds.size === 0}
             >
-              {adding ? "Adding..." : "Add to Playlist"}
+              {adding
+                ? "Adding..."
+                : selectedIds.size > 1
+                  ? `Add to ${selectedIds.size} Playlists`
+                  : "Add to Playlist"}
             </Button>
           </DialogFooter>
         </div>
