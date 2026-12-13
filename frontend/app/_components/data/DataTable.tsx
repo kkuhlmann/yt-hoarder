@@ -473,18 +473,11 @@ export function DataTable<T>({
             </span>
           ))}
           <div className="min-w-0 flex-1 flex flex-col gap-1">
-            <div className="flex items-baseline gap-2">
-              <span className="min-w-0 flex-1 truncate text-sm text-text-primary leading-snug">
-                {titleCols.map((c) => (
-                  <React.Fragment key={c.key}>{renderFor(c)}</React.Fragment>
-                ))}
-              </span>
-              {mobileMeta && (
-                <span className="shrink-0 text-[11px] font-mono text-text-muted">
-                  {mobileMeta(row)}
-                </span>
-              )}
-            </div>
+            <span className="min-w-0 truncate text-sm text-text-primary leading-snug">
+              {titleCols.map((c) => (
+                <React.Fragment key={c.key}>{renderFor(c)}</React.Fragment>
+              ))}
+            </span>
             <div className="flex items-center gap-2">
               {badgeCols.map((c) => (
                 <React.Fragment key={c.key}>{renderFor(c)}</React.Fragment>
@@ -497,10 +490,15 @@ export function DataTable<T>({
                   </React.Fragment>
                 ))}
               </span>
+              {mobileMeta && (
+                <span className="ml-auto shrink-0 text-[11px] font-mono text-text-muted">
+                  {mobileMeta(row)}
+                </span>
+              )}
               {renderActions && (
                 <div
                   // -mr-1 pulls the chip flush with the meta line's right edge
-                  className="ml-auto -mr-1 shrink-0"
+                  className={cn("-mr-1 shrink-0", !mobileMeta && "ml-auto")}
                   data-no-dnd="true"
                   onClick={(e) => e.stopPropagation()}
                 >
