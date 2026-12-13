@@ -35,10 +35,14 @@ class Database:
             async_url = base_url
             sync_url = base_url
 
+        # JIT is off because the planner prices the library list's supersede EXISTS for every
+        # row, though its OR never reaches it for audio/video; that estimate trips full JIT,
+        # which spent ~0.5 s compiling a query that runs in ~20 ms.
         # The async engine is only used by the single async process, so pooling
         # is safe here and avoids a new TCP connection per query.
         self._async_engine = create_async_engine(
             async_url,
+            connect_args={'server_settings': {'jit': 'off'}},
             echo=False,
             pool_size=5,
             max_overflow=10,
@@ -51,6 +55,7 @@ class Database:
         # (child_main). pool_pre_ping replaces stale connections transparently.
         self._sync_engine = create_engine(
             sync_url,
+            connect_args={'options': '-c jit=off'},
             echo=False,
             pool_size=5,
             max_overflow=10,
