@@ -20,6 +20,23 @@ path, not a development one.
 Docker, and getting IDE autocomplete and type-checking, which needs the dependencies installed
 locally.
 
+## Building from source
+
+The published image covers both x86-64 and ARM64, so building is only needed to run modified code or
+to contribute. It is the same setup script with two extra launch modes; expect 20–45 minutes and
+several GB of disk:
+
+```bash
+git clone https://github.com/kkuhlmann/yt-hoarder.git
+cd yt-hoarder
+bash setup.sh --launch build-prod   # or build-dev for :3000 + :8000 with hot reload
+```
+
+Dev mode serves the UI at <http://localhost:3000> and the API docs at <http://localhost:8000/docs>.
+All launch modes share one Docker project, so the database and media survive switching between them.
+The `task` shortcuts (`task update`, `task db:backup`, `task admin:reset-password`) need this
+checkout; a `wget` install has no `Taskfile.yml`.
+
 ## Bootstrap your dev environment
 
 Run the bootstrap script to install the optional host tooling:
