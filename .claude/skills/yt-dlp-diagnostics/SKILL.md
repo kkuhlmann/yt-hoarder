@@ -1,5 +1,5 @@
 ---
-name: diagnosing-yt-dlp-download-failures
+name: yt-dlp-diagnostics
 description: >-
   Use when a yt-dlp download in YT-Hoarder fails, comes back empty/zero-byte, or throws
   "Signature solving failed", "Requested format is not available", "unable to download video

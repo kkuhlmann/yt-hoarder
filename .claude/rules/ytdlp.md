@@ -8,7 +8,7 @@ paths:
 For a download that is failing right now — empty files, 403s, `Signature solving failed`, a video stuck as
 not-yet-released — use the `yt-dlp-diagnostics` skill, which goes deeper than this file.
 
-**Bumping yt-dlp is a review, not a lock refresh — use the `upgrading-yt-dlp` skill.** The app
+**Bumping yt-dlp is a review, not a lock refresh — use the `yt-dlp-upgrade` skill.** The app
 passes `player_client` explicitly, so upstream's default-client changes never arrive on their own.
 
 Browser impersonation and player-client settings avoid YouTube blocking:
