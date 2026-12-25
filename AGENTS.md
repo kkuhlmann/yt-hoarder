@@ -73,7 +73,7 @@ load-bearing mechanism.
 
 ## yt-dlp
 
-- **Every yt-dlp version bump goes through the `upgrading-yt-dlp` skill** — a hand edit of the floor
+- **Every yt-dlp version bump goes through the `yt-dlp-upgrade` skill** — a hand edit of the floor
   in `backend/pyproject.toml`, a `uv lock --upgrade-package yt-dlp`, or a Dependabot PR moving it in
   `backend/uv.lock` — before the lock is committed or the PR merged. `player_client` is passed
   explicitly, so upstream's default-client changes never take effect on their own.

@@ -1,5 +1,5 @@
 ---
-name: upgrading-yt-dlp
+name: yt-dlp-upgrade
 description: >-
   Use when bumping yt-dlp in YT-Hoarder — editing the yt-dlp floor in backend/pyproject.toml,
   running `uv lock --upgrade-package yt-dlp`, reviewing or merging a Dependabot PR that moves
