@@ -31,7 +31,7 @@ contributors test — moving `command:` back into either leaf reintroduces exact
 
 ## Adding a Taskfile target that touches a container — three traps
 
-- **Use `-f {{.COMPOSE_FILE}}`.** There is no default `docker-compose.yml`, so a bare `docker compose exec` fails with `no configuration file provided` — this silently broke six targets. `COMPOSE_FILE` is a global var holding a `$(…)` shell substitution that picks dev or prod based on which stack is running; because it's a plain string (not a `sh:` var) it costs nothing on `task --list` and is evaluated only by the tasks that interpolate it. Don't use the `dev 2>/dev/null || prod` fallback that `logs`/`logs-backend` use for anything stateful or interactive — on failure it runs the command twice.
+- **Use `-f {{.COMPOSE_FILE}}`.** There is no default `docker-compose.yml`, so a bare `docker compose exec` fails with `no configuration file provided`. `COMPOSE_FILE` is a global var holding a `$(…)` shell substitution that picks dev or prod based on which stack is running; because it's a plain string (not a `sh:` var) it costs nothing on `task --list` and is evaluated only by the tasks that interpolate it. Don't use the `dev 2>/dev/null || prod` fallback that `logs`/`logs-backend` use for anything stateful or interactive — on failure it runs the command twice.
 - **Never redirect a container's stdio to a host file** (`> file` / `< file`). Under Task's built-in shell interpreter that makes `docker compose` fail with `write /dev/stdout: bad file descriptor`, and an `sh -c` wrapper does *not* help. `db:backup` hit this and the failure mode is nasty: pg_dump exits 0 and you get a **0-byte backup**. Stage through a file inside the container and move it with `docker compose cp`, as `db:backup`/`db:restore` now do.
 - **`docker compose ps` / `images` ignore which `-f` you pass** — both resolve by project label, so `-f docker-compose.prod.yml ps` happily lists dev's `frontend`. Consequence: `COMPOSE_FILE`'s dev/prod probe has always taken its first branch, which is harmless (every consumer is exec-style and also resolves by project+service, so the named file only has to *define* `backend` and `postgres`) — don't "fix" it into a 3-way, and don't build mode detection on `ps --services`. Where mode genuinely matters, discriminate on the running **image**, as `_db:reset-impl` does: without that, `task clean` restarts a published install in dev and hands the user a surprise 45-minute build. Capture it in a task-level `sh:` var, which Task evaluates before the first cmd — after `down` there is nothing left to inspect. Match with `grep`, not `--format '{{.Image}}'`, which Task expands as its own template.
 
@@ -117,8 +117,8 @@ several call sites assume config.yml is authoritative.
 
 **Under Docker, env vars mostly can't reach the app at all.** Neither compose file declares
 `env_file:`, so `.env` is consumed *only* by Compose's own `${...}` interpolation; the sole var
-passed into the backend is `FORWARDED_ALLOW_IPS`, via an explicit `environment:` entry in both
-files. Adding a new env-tunable setting therefore means adding it to `environment:` too — otherwise
+passed into the backend is `FORWARDED_ALLOW_IPS`, via an explicit `environment:` entry in
+`docker-compose.common.yml`. Adding a new env-tunable setting therefore means adding it to `environment:` too — otherwise
 it silently does nothing in every containerized deployment. `.env` holds exactly what cannot live in
 `config.yml` because it's consumed outside the backend process: the two host media paths (Compose
 resolves the bind-mount source before the container exists), `YT_HOARDER_IMAGE`/`YT_HOARDER_TAG`

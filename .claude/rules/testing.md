@@ -26,8 +26,8 @@ The fixture chain in `tests/conftest.py` is built for speed, and each piece of i
   asserts an exact dict over the seed, and `_populate_test_data` hardcodes
   `download_task_record_id=1`. Any replacement must still reproduce fresh-database id assignment.
 - **`db._async_engine` / `db._sync_engine` and the two session factories are patched once per
-  session and never restored.** That is only sound because the lifespan never runs: all ~82 client
-  sites use a bare `TestClient(app)`, never `with TestClient(...)`. A test that needs the lifespan
+  session and never restored.** That is only sound because the lifespan never runs: every client
+  site uses a bare `TestClient(app)`, never `with TestClient(...)`. A test that needs the lifespan
   must save and restore those globals itself.
 - **Never dispose the async engine in a sync teardown, and never drop its `NullPool`.** asyncpg
   connections are event-loop-bound; NullPool means none outlives a checkout, which is the only
