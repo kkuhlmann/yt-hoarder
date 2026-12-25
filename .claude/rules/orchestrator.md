@@ -113,10 +113,10 @@ To clear pending work: cancel from the Tasks UI, set `tasks.purge_on_startup: tr
 
 **Cancel must write a terminal `MediaDetails.status`** (`mark_download_cancelled` /
 `sync_mark_download_cancelled`), from all three cancel paths: `revoke_task`, `bulk_cancel_tasks`, and
-`DownloadHooks.on_cancel`. It was the only lifecycle path that didn't — `before_start`/`on_success`/
-`on_failure` all write one — so a queued-then-cancelled download kept populate's `NONE`. `NONE` is
-absent from `_FILTER_SKIP_STATUSES`, so every later subscription tick re-included the URL and spawned
-a populate job that could never produce a download (the CANCELLED `TaskRecord` blocks task creation
+`DownloadHooks.on_cancel`. `before_start`/`on_success`/
+`on_failure` all write one too. Without it a queued-then-cancelled download keeps populate's `NONE`, which is
+absent from `_FILTER_SKIP_STATUSES`, so every later subscription tick re-includes the URL and spawns
+a populate job that can never produce a download (the CANCELLED `TaskRecord` blocks task creation
 via `ACTIVE_DOWNLOAD_STATUSES`) — a permanent per-tick loop growing with every cancellation. Only
 in-flight statuses are overwritten, so cancelling a *transcript* task can't disown a finished download.
 

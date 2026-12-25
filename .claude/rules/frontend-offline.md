@@ -24,7 +24,7 @@ Offline playback is a service worker (`sw/sw.ts`) plus an IndexedDB store
 (`app/lib/offlineDb.ts`). The parts that are load-bearing:
 
 - **`sw/` is excluded from the root `tsconfig.json` and type-checked by its own
-  `sw/tsconfig.json`** (`npm run typecheck:sw`, chained off `build`). That config uses
+  `sw/tsconfig.json`** (`npm run typecheck:sw`, which `build` does not run). That config uses
   `lib: ["ES2022", "WebWorker"]` — WebWorker *replaces* DOM rather than joining it, since the two
   redeclare the same globals and including both is a wall of duplicate-identifier errors. The
   consequence is a real constraint: **everything `sw.ts` imports must be free of

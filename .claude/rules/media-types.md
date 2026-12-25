@@ -138,7 +138,7 @@ off it (tags, ratings, resume position, play history, clips, shares), survives e
 - **Down** is the owner's choice in the delete dialog (`DELETE /media-details/{id}?keep=TRANSCRIPT|STREAM`,
   and the bulk delete's `keep`): the file, and for a stream the transcript, go; the row stays. It
   applies to everyone who has the item. A COMPLETE row of the target type already there absorbs it
-  (`fold_media_into`), since the unique key allows one per type; any other row of that type is only
+  (`_fold_media_into`), since the unique key allows one per type; any other row of that type is only
   in the way, and goes.
 - **A downgrade records what it dropped** in `dismissed_media_types`, and the subscription filter drops
   a subscription job of a dropped type for any row of the URL its subscriber can see. A direct request
