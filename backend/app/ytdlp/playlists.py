@@ -5,7 +5,7 @@ from models import MediaDetails, TaskStatus
 from repositories import media_details as md_repo
 from schemas import DownloadJobDTO
 from serializers import serialize_download_job
-from ytdlp.info import get_channel_from_info, get_url_info
+from ytdlp.info import get_channel_from_info, get_playlist_indexes, get_url_info
 from ytdlp.urls import normalize_video_url
 
 
@@ -65,7 +65,8 @@ def populate_playlist_jobs(dl_job: dict, url: str) -> list[dict]:
     if dl_job.get('subscription'):
         subscription_dto = deserialize_subscription(dl_job['subscription'])
 
-    for index, entry in enumerate(info.get('entries', [])):
+    entries = info.get('entries') or []
+    for index, entry in zip(get_playlist_indexes(info), entries, strict=True):
         if not entry:  # Skip None entries
             continue
 
@@ -89,8 +90,7 @@ def populate_playlist_jobs(dl_job: dict, url: str) -> list[dict]:
             subscription=subscription_dto,
             playlist_name=playlist_name,
             source_playlist_url=url,  # Pass YouTube playlist URL for auto-creating app playlists
-            # yt-dlp's playlist_index survives match_filter dropping earlier entries
-            source_playlist_index=entry.get('playlist_index') or index + 1,
+            source_playlist_index=index,
             user_id=dl_job.get('user_id'),
         )
 

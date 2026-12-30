@@ -850,6 +850,29 @@ def sync_get_playlist_by_source_url(source_url: str) -> Playlist | None:
         return result.scalar_one_or_none()
 
 
+def sync_refresh_source_indexes(source_url: str, index_by_url: dict[str, int]) -> None:
+    """Bring the saved source indexes of a playlist up to its source's current order.
+
+    A video added or removed on YouTube renumbers every one after it, and a new track is
+    placed by comparing its index with the saved ones. A track not in `index_by_url` loses
+    its index, since a leftover one would be compared too. Positions are not touched.
+    """
+    with db.sync_session() as session:
+        playlist = session.execute(
+            select(Playlist).where(Playlist.source_url == source_url).with_for_update()
+        ).scalar_one_or_none()
+        if not playlist:
+            return
+
+        rows = session.execute(
+            select(PlaylistMedia, MediaDetails.url)
+            .join(MediaDetails, MediaDetails.id == PlaylistMedia.media_details_id)
+            .where(PlaylistMedia.playlist_id == playlist.id)
+        )
+        for playlist_media, url in rows:
+            playlist_media.source_index = index_by_url.get(url)
+
+
 def sync_add_media_to_playlist(
     playlist_id: int, media_details_id: int, source_index: int | None = None
 ) -> PlaylistMedia | None:

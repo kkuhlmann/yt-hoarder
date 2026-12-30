@@ -1461,6 +1461,25 @@ def _ensure_media_details_persisted(dto: DownloadJobDTO) -> DownloadJobDTO:
     return dto
 
 
+def refresh_playlist_source_indexes(jobs: list[dict]) -> None:
+    """Refresh saved source indexes from freshly enumerated playlist jobs.
+
+    Needs the jobs of the videos already downloaded, so it runs before
+    filter_completed_downloads_impl drops them. Jobs are grouped by playlist because two
+    subscriptions with different filters can feed the same one.
+    """
+    from repositories import playlists as playlist_repo
+
+    indexes: dict[str, dict[str, int]] = {}
+    for job in jobs:
+        source_url, index = job.get('source_playlist_url'), job.get('source_playlist_index')
+        if source_url and index is not None:
+            indexes.setdefault(source_url, {}).setdefault(job['url'], index)
+
+    for source_url, index_by_url in indexes.items():
+        playlist_repo.sync_refresh_source_indexes(source_url, index_by_url)
+
+
 def _handle_playlist_creation(dto: DownloadJobDTO) -> None:
     """Auto-create playlist and add media if downloading from a YouTube playlist.
 

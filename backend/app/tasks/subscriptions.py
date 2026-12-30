@@ -67,11 +67,11 @@ def run_subscription_check(ctx: JobContext, subscription_id: int) -> dict:
 def _check_subscriptions(ctx: JobContext, subs: list[dict], priority: int) -> dict:
     """The subscription cycle as plain control flow.
 
-    create_download_jobs → filter_completed → fan out one populate job per
-    download at `priority`; each early return aborts the pipeline.
+    create_download_jobs → refresh_source_indexes → filter_completed → fan out one
+    populate job per download at `priority`; each early return aborts the pipeline.
     """
     from orchestrator import POPULATE_JOB, JobSpec, orch
-    from tasks.media import filter_completed_downloads_impl
+    from tasks.media import filter_completed_downloads_impl, refresh_playlist_source_indexes
 
     if not subs:
         return {'jobs_started': 0}
@@ -80,6 +80,7 @@ def _check_subscriptions(ctx: JobContext, subs: list[dict], priority: int) -> di
     if not jobs:
         return {'jobs_started': 0}
 
+    refresh_playlist_source_indexes(jobs)
     jobs = filter_completed_downloads_impl(jobs)
     if not jobs:
         return {'jobs_started': 0}
@@ -260,7 +261,7 @@ def create_download_jobs_from_subs_impl(
                 subscription=sub_dto,
                 playlist_name=playlist_name,
                 source_playlist_url=source_playlist_url,
-                source_playlist_index=entry.get('playlist_index') if source_playlist_url else None,
+                source_playlist_index=entry['playlist_index'] if source_playlist_url else None,
                 pending_media_details=pending_md,
                 priority=priority,
             )
