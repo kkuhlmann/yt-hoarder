@@ -666,6 +666,8 @@ class PlaylistMedia(SQLModel, table=True):
         foreign_key='media_details.id', ondelete='CASCADE'
     )  # Index defined in __table_args__
     position: int  # 1-based ordering
+    # 1-based index in the YouTube playlist this row was auto-added from; None for manual adds.
+    source_index: int | None = None
     added_at: datetime = Field(default_factory=lambda: utc_now())
 
     playlist: 'Playlist' = Relationship(back_populates='media_associations')

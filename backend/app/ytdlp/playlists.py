@@ -65,7 +65,7 @@ def populate_playlist_jobs(dl_job: dict, url: str) -> list[dict]:
     if dl_job.get('subscription'):
         subscription_dto = deserialize_subscription(dl_job['subscription'])
 
-    for _index, entry in enumerate(info.get('entries', [])):
+    for index, entry in enumerate(info.get('entries', [])):
         if not entry:  # Skip None entries
             continue
 
@@ -89,6 +89,8 @@ def populate_playlist_jobs(dl_job: dict, url: str) -> list[dict]:
             subscription=subscription_dto,
             playlist_name=playlist_name,
             source_playlist_url=url,  # Pass YouTube playlist URL for auto-creating app playlists
+            # yt-dlp's playlist_index survives match_filter dropping earlier entries
+            source_playlist_index=entry.get('playlist_index') or index + 1,
             user_id=dl_job.get('user_id'),
         )
 

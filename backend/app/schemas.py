@@ -94,6 +94,7 @@ _DOWNLOAD_JOB_CONTEXT_FIELDS = frozenset(
         'pending_media_details',
         'playlist_name',
         'source_playlist_url',
+        'source_playlist_index',
         'placeholder_task_id',
         'priority',
     }
@@ -131,6 +132,7 @@ class DownloadJobDTO(BaseModel):
     playlist_name: str | None = None
     pending_media_details: MediaDetailsDTO | None = None
     source_playlist_url: str | None = None  # YouTube playlist URL for auto-creating app playlists
+    source_playlist_index: int | None = None  # 1-based place in that playlist, orders the track
 
     # task_id of the RESOLVING TaskRecord this job will adopt as its download row.
     # Never used as a JobSpec.task_id: the chain is dispatched from inside the still-

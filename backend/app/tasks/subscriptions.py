@@ -260,6 +260,7 @@ def create_download_jobs_from_subs_impl(
                 subscription=sub_dto,
                 playlist_name=playlist_name,
                 source_playlist_url=source_playlist_url,
+                source_playlist_index=entry.get('playlist_index') if source_playlist_url else None,
                 pending_media_details=pending_md,
                 priority=priority,
             )

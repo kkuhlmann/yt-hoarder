@@ -1499,19 +1499,20 @@ def _handle_playlist_creation(dto: DownloadJobDTO) -> None:
         dto.media_details.id if dto.media_details else None
     )
     if media_id:
-        position = playlist_repo.sync_get_next_position(playlist.id)
         try:
             result = playlist_repo.sync_add_media_to_playlist(
                 playlist_id=playlist.id,
                 media_details_id=media_id,
-                position=position,
+                source_index=dto.source_playlist_index,
             )
         except IntegrityError:
             # Concurrent chain added the same media first (uq_playlist_media)
             logger.info(f'Media {media_id} already in playlist {playlist.id} (concurrent add)')
             result = None
         if result:
-            logger.debug(f'Added media {media_id} to playlist {playlist.id} at position {position}')
+            logger.debug(
+                f'Added media {media_id} to playlist {playlist.id} at position {result.position}'
+            )
 
 
 IN_PLACE_BUSY_MESSAGE = 'This item is already changing; try again when that finishes'

@@ -289,7 +289,7 @@ def extract_entries_from_info(info: dict) -> list[dict]:
     """Extract video entries with full available metadata from yt-dlp info dict.
 
     Returns list of dicts with keys: url, title, duration, upload_date,
-    release_timestamp, channel (all optional except url). Entry URLs are
+    release_timestamp, channel, playlist_index (all optional except url). Entry URLs are
     canonicalized, so a Shorts entry (which yt-dlp yields as /shorts/<id>) carries
     the same watch?v=<id> identity that MediaDetails is keyed on.
     """
@@ -311,6 +311,7 @@ def extract_entries_from_info(info: dict) -> list[dict]:
             'upload_date': entry.get('upload_date'),
             'release_timestamp': entry.get('release_timestamp'),
             'channel': get_channel_from_info(entry),
+            'playlist_index': entry.get('playlist_index'),
         }
 
     results = []
