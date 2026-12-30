@@ -211,12 +211,7 @@ async def add_media_to_playlist(
     Returns the created PlaylistMedia or None if playlist/media doesn't exist.
     """
     async with db.get_async_session() as session:
-        # Row lock: concurrent adds would otherwise read the same MAX(position).
-        playlist = (
-            await session.execute(
-                select(Playlist).where(Playlist.id == playlist_id).with_for_update()
-            )
-        ).scalar_one_or_none()
+        playlist = await _lock_playlist(session, playlist_id)
         if not playlist:
             return None
 
@@ -264,11 +259,7 @@ async def add_media_bulk(playlist_id: int, media_details_ids: list[int]) -> dict
     dict, or None if the playlist doesn't exist.
     """
     async with db.get_async_session() as session:
-        playlist = (
-            await session.execute(
-                select(Playlist).where(Playlist.id == playlist_id).with_for_update()
-            )
-        ).scalar_one_or_none()
+        playlist = await _lock_playlist(session, playlist_id)
         if not playlist:
             return None
 
@@ -332,6 +323,10 @@ async def remove_media_from_playlist(playlist_id: int, media_details_id: int) ->
     Returns number of records deleted (0 or 1).
     """
     async with db.get_async_session() as session:
+        playlist = await _lock_playlist(session, playlist_id)
+        if not playlist:
+            return 0
+
         stmt = select(PlaylistMedia).where(
             and_(
                 PlaylistMedia.playlist_id == playlist_id,
@@ -348,12 +343,7 @@ async def remove_media_from_playlist(playlist_id: int, media_details_id: int) ->
         await session.flush()
         await _renumber_positions(session, playlist_id)
 
-        playlist_stmt = select(Playlist).where(Playlist.id == playlist_id)
-        playlist_result = await session.execute(playlist_stmt)
-        playlist = playlist_result.scalar_one_or_none()
-        if playlist:
-            playlist.updated_at = utc_now()
-
+        playlist.updated_at = utc_now()
         await session.commit()
         return 1
 
@@ -368,6 +358,10 @@ async def remove_media_bulk(playlist_id: int, media_details_ids: list[int]) -> i
         return 0
 
     async with db.get_async_session() as session:
+        playlist = await _lock_playlist(session, playlist_id)
+        if not playlist:
+            return 0
+
         stmt = select(PlaylistMedia).where(
             and_(
                 PlaylistMedia.playlist_id == playlist_id,
@@ -386,12 +380,7 @@ async def remove_media_bulk(playlist_id: int, media_details_ids: list[int]) -> i
 
         await _renumber_positions(session, playlist_id)
 
-        playlist_stmt = select(Playlist).where(Playlist.id == playlist_id)
-        playlist_result = await session.execute(playlist_stmt)
-        playlist = playlist_result.scalar_one_or_none()
-        if playlist:
-            playlist.updated_at = utc_now()
-
+        playlist.updated_at = utc_now()
         await session.commit()
         logger.info(f'Bulk-removed {len(rows)} media from playlist {playlist_id}')
         return len(rows)
@@ -404,6 +393,23 @@ async def remove_media_from_all_playlists(media_details_id: int) -> int:
     Returns the number of playlist associations removed.
     """
     async with db.get_async_session() as session:
+        # Same lock as _lock_playlist, taken in id order so two of these can't deadlock.
+        playlists = (
+            await session.execute(
+                select(Playlist)
+                .where(
+                    Playlist.id.in_(
+                        select(PlaylistMedia.playlist_id).where(
+                            PlaylistMedia.media_details_id == media_details_id
+                        )
+                    )
+                )
+                .order_by(Playlist.id)
+                .with_for_update()
+            )
+        ).scalars()
+        playlists_by_id = {playlist.id: playlist for playlist in playlists}
+
         stmt = select(PlaylistMedia).where(PlaylistMedia.media_details_id == media_details_id)
         result = await session.execute(stmt)
         playlist_media_rows = result.scalars().all()
@@ -424,9 +430,7 @@ async def remove_media_from_all_playlists(media_details_id: int) -> int:
             for position in sorted(positions):
                 await _shift_positions(session, playlist_id, position + 1, -1)
 
-            playlist_stmt = select(Playlist).where(Playlist.id == playlist_id)
-            playlist_result = await session.execute(playlist_stmt)
-            playlist = playlist_result.scalar_one_or_none()
+            playlist = playlists_by_id.get(playlist_id)
             if playlist:
                 playlist.updated_at = now
 
@@ -602,6 +606,10 @@ async def reorder_media(playlist_id: int, media_details_id: int, new_position: i
     Returns True if successful, False if media not in playlist.
     """
     async with db.get_async_session() as session:
+        playlist = await _lock_playlist(session, playlist_id)
+        if not playlist:
+            return False
+
         stmt = select(PlaylistMedia).where(
             and_(
                 PlaylistMedia.playlist_id == playlist_id,
@@ -646,12 +654,7 @@ async def reorder_media(playlist_id: int, media_details_id: int, new_position: i
 
         playlist_media.position = new_position
 
-        playlist_stmt = select(Playlist).where(Playlist.id == playlist_id)
-        playlist_result = await session.execute(playlist_stmt)
-        playlist = playlist_result.scalar_one_or_none()
-        if playlist:
-            playlist.updated_at = utc_now()
-
+        playlist.updated_at = utc_now()
         await session.commit()
         return True
 
@@ -767,6 +770,16 @@ async def get_playlist_media_ids(playlist_id: int) -> list[int]:
         )
         result = await session.execute(stmt)
         return [row[0] for row in result.all()]
+
+
+async def _lock_playlist(session, playlist_id: int) -> Playlist | None:
+    """Load the playlist under a row lock, which every writer of its positions takes first.
+
+    Taken after touching a playlist_media row instead, it deadlocks against a concurrent add.
+    """
+    return (
+        await session.execute(select(Playlist).where(Playlist.id == playlist_id).with_for_update())
+    ).scalar_one_or_none()
 
 
 async def _get_next_position(session, playlist_id: int) -> int:

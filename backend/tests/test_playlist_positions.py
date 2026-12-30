@@ -5,13 +5,17 @@ the default lane. Positions must stay a contiguous 1..N with no duplicates, and 
 source playlist's order rather than the order the jobs finish in.
 """
 
+import asyncio
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+from sqlalchemy import text, update
 from sqlmodel import select
 
 from database import db
-from models import MediaDetails, MediaType, PlaylistMedia
+from models import MediaDetails, MediaType, Playlist, PlaylistMedia
 from repositories import media_details as md_repo
 from repositories import playlists as playlist_repo
 from schemas import DownloadJobDTO
@@ -101,3 +105,59 @@ def test_duplicate_add_is_refused_without_moving_anything(test_database):
 
     assert playlist_repo.sync_add_media_to_playlist(playlist.id, second, source_index=2) is None
     assert _ordered(playlist.id) == [(1, first, 1), (2, second, 2)]
+
+
+def _leave_playlists(media_id: int) -> None:
+    with db.sync_session() as session:
+        md_repo._leave_playlists(session, media_id)
+
+
+def _wait_for_blocked_backend(timeout: float = 10) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with db.sync_session() as session:
+            if session.execute(text('SELECT count(*) FROM pg_locks WHERE NOT granted')).scalar():
+                return
+        time.sleep(0.02)
+    pytest.fail('the operation never waited for the playlist lock')
+
+
+@pytest.mark.parametrize(
+    ('operation', 'expected'),
+    [
+        (lambda pid, ids: playlist_repo.remove_media_from_playlist(pid, ids[0]), [3, 1, 2]),
+        (lambda pid, ids: playlist_repo.remove_media_bulk(pid, ids[:2]), [3, 2]),
+        (lambda _pid, ids: playlist_repo.remove_media_from_all_playlists(ids[0]), [3, 1, 2]),
+        (lambda _pid, ids: asyncio.to_thread(_leave_playlists, ids[0]), [3, 1, 2]),
+        (lambda pid, ids: playlist_repo.reorder_media(pid, ids[0], 4), [3, 1, 2, 0]),
+    ],
+    ids=['remove', 'remove_bulk', 'remove_from_all', 'downgrade', 'reorder'],
+)
+async def test_position_writers_wait_for_an_add_before_locking_tracks(
+    test_database, operation, expected
+):
+    """An add holds the playlist lock, then shifts tracks. A writer that has locked a track
+    by the time it waits for the playlist deadlocks with it."""
+    playlist = playlist_repo.sync_create_playlist(name='Album', source_url=SOURCE_URL)
+    ids = [_media(n) for n in range(4)]
+    for media_id in ids[:3]:
+        playlist_repo.sync_add_media_to_playlist(playlist.id, media_id)
+
+    with db.sync_session() as add:
+        add.execute(select(Playlist.id).where(Playlist.id == playlist.id).with_for_update())
+        task = asyncio.create_task(operation(playlist.id, ids))
+        await asyncio.to_thread(_wait_for_blocked_backend)
+
+        in_playlist = PlaylistMedia.playlist_id == playlist.id
+        # NOWAIT: raises if the waiting operation already holds a track.
+        add.execute(select(PlaylistMedia.id).where(in_playlist).with_for_update(nowait=True))
+        add.execute(
+            update(PlaylistMedia).where(in_playlist).values(position=PlaylistMedia.position + 1)
+        )
+        add.add(PlaylistMedia(playlist_id=playlist.id, media_details_id=ids[3], position=1))
+
+    await asyncio.wait_for(task, timeout=10)
+
+    assert [(position, media_id) for position, media_id, _ in _ordered(playlist.id)] == [
+        (position, ids[n]) for position, n in enumerate(expected, start=1)
+    ]
