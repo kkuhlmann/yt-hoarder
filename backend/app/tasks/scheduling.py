@@ -149,15 +149,18 @@ def _retire_playlist_placeholder(dl_jobs: list[dict], expanded_count: int) -> No
 
 @retry_transient_db
 def _fan_out_download_chains(dl_jobs: list[dict], unclaimed: set[str]) -> dict:
-    """expand_playlists → filter_completed → one populate job per surviving download.
+    """Expand the playlists and start one populate job per surviving download.
+
+    expand_playlists → refresh_source_indexes → filter_completed → fan out.
 
     Discards each placeholder id from `unclaimed` once its populate job is queued, so the
     caller's cleanup can tell a stranded row from one another job now owns.
     """
     from orchestrator import POPULATE_JOB, JobSpec, orch
-    from tasks.media import filter_completed_downloads_impl
+    from tasks.media import filter_completed_downloads_impl, refresh_playlist_source_indexes
 
     jobs = expand_playlists_impl(dl_jobs)
+    refresh_playlist_source_indexes(jobs)
     jobs = filter_completed_downloads_impl(jobs) if jobs else []
 
     # Keyed off the submission, not the expansion result, so an empty or fully-filtered

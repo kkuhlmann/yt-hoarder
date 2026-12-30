@@ -2300,6 +2300,19 @@ def _leave_playlists(session, media_details_id: int) -> None:
     Playlists hold only items with a file. A media row is in a playlist at most once
     (uq_playlist_media), so each playlist closes one gap.
     """
+    # Every writer of a playlist's positions locks the playlist before its rows.
+    session.execute(
+        sa_select(Playlist.id)
+        .where(
+            Playlist.id.in_(
+                sa_select(PlaylistMedia.playlist_id).where(
+                    PlaylistMedia.media_details_id == media_details_id
+                )
+            )
+        )
+        .order_by(Playlist.id)
+        .with_for_update()
+    )
     entries = session.execute(
         sa_select(PlaylistMedia.playlist_id, PlaylistMedia.position).where(
             PlaylistMedia.media_details_id == media_details_id

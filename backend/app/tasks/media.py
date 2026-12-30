@@ -1461,6 +1461,25 @@ def _ensure_media_details_persisted(dto: DownloadJobDTO) -> DownloadJobDTO:
     return dto
 
 
+def refresh_playlist_source_indexes(jobs: list[dict]) -> None:
+    """Refresh saved source indexes from freshly enumerated playlist jobs.
+
+    Needs the jobs of the videos already downloaded, so it runs before
+    filter_completed_downloads_impl drops them. Jobs are grouped by playlist because two
+    subscriptions with different filters can feed the same one.
+    """
+    from repositories import playlists as playlist_repo
+
+    indexes: dict[str, dict[str, int]] = {}
+    for job in jobs:
+        source_url, index = job.get('source_playlist_url'), job.get('source_playlist_index')
+        if source_url and index is not None:
+            indexes.setdefault(source_url, {}).setdefault(job['url'], index)
+
+    for source_url, index_by_url in indexes.items():
+        playlist_repo.sync_refresh_source_indexes(source_url, index_by_url)
+
+
 def _handle_playlist_creation(dto: DownloadJobDTO) -> None:
     """Auto-create playlist and add media if downloading from a YouTube playlist.
 
@@ -1499,19 +1518,20 @@ def _handle_playlist_creation(dto: DownloadJobDTO) -> None:
         dto.media_details.id if dto.media_details else None
     )
     if media_id:
-        position = playlist_repo.sync_get_next_position(playlist.id)
         try:
             result = playlist_repo.sync_add_media_to_playlist(
                 playlist_id=playlist.id,
                 media_details_id=media_id,
-                position=position,
+                source_index=dto.source_playlist_index,
             )
         except IntegrityError:
             # Concurrent chain added the same media first (uq_playlist_media)
             logger.info(f'Media {media_id} already in playlist {playlist.id} (concurrent add)')
             result = None
         if result:
-            logger.debug(f'Added media {media_id} to playlist {playlist.id} at position {position}')
+            logger.debug(
+                f'Added media {media_id} to playlist {playlist.id} at position {result.position}'
+            )
 
 
 IN_PLACE_BUSY_MESSAGE = 'This item is already changing; try again when that finishes'

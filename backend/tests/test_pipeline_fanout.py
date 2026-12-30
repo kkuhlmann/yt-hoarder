@@ -171,6 +171,29 @@ class TestPlaylistExpansionUrlSurvival:
             for job in jobs
         )
 
+    def test_expanded_entries_carry_their_source_playlist_index(self):
+        """A match_filter gap stays a gap, and an unusable entry still uses up its place."""
+        dto = DownloadJobDTO(
+            url='https://www.youtube.com/playlist?list=PLtestlist123',
+            media_type=MediaType.AUDIO,
+            download_playlist=True,
+            user_id=1,
+        )
+        entries = [
+            {'url': 'https://www.youtube.com/watch?v=PlVideo002', 'title': 'B'},
+            None,
+            {'url': 'https://www.youtube.com/watch?v=PlVideo005', 'title': 'E'},
+        ]
+        info = {'title': 'A Playlist', 'entries': entries}
+        for requested, expected in (([2, 3, 5], [2, 5]), (None, [1, 3])):
+            with patch(
+                'ytdlp.playlists.get_url_info',
+                return_value={**info, 'requested_entries': requested},
+            ):
+                jobs = expand_playlists_impl([serialize_download_job(dto)])
+
+            assert [job['source_playlist_index'] for job in jobs] == expected
+
 
 class TestDirectDownloadUrlCanonicalization:
     """The /ytdl router's conflict lookups and the pipeline must share one identity."""

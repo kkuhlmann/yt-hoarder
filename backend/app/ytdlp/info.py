@@ -285,13 +285,23 @@ def build_not_ready_message(
     return ' '.join(parts)
 
 
+def get_playlist_indexes(info: dict) -> list[int]:
+    """1-based place in the source playlist of each item in info['entries'].
+
+    Flat extraction leaves `playlist_index` off the entries. yt-dlp reports the places as
+    `requested_entries` instead, and only when match_filter dropped something.
+    """
+    return info.get('requested_entries') or list(range(1, len(info.get('entries') or []) + 1))
+
+
 def extract_entries_from_info(info: dict) -> list[dict]:
     """Extract video entries with full available metadata from yt-dlp info dict.
 
     Returns list of dicts with keys: url, title, duration, upload_date,
-    release_timestamp, channel (all optional except url). Entry URLs are
-    canonicalized, so a Shorts entry (which yt-dlp yields as /shorts/<id>) carries
-    the same watch?v=<id> identity that MediaDetails is keyed on.
+    release_timestamp, channel, playlist_index (all optional except url; playlist_index is
+    set only for a flat list). Entry URLs are canonicalized, so a Shorts entry (which
+    yt-dlp yields as /shorts/<id>) carries the same watch?v=<id> identity that
+    MediaDetails is keyed on.
     """
     if not info:
         return []
@@ -300,7 +310,7 @@ def extract_entries_from_info(info: dict) -> list[dict]:
     if not entries:
         return []
 
-    def _extract_entry(entry: dict) -> dict | None:
+    def _extract_entry(entry: dict, playlist_index: int | None = None) -> dict | None:
         url = entry.get('url') or entry.get('webpage_url')
         if not url:
             return None
@@ -311,14 +321,15 @@ def extract_entries_from_info(info: dict) -> list[dict]:
             'upload_date': entry.get('upload_date'),
             'release_timestamp': entry.get('release_timestamp'),
             'channel': get_channel_from_info(entry),
+            'playlist_index': playlist_index,
         }
 
     results = []
 
     # Handle flat entries (direct video list)
     if isinstance(entries[0], dict) and 'url' in entries[0]:
-        for entry in entries:
-            extracted = _extract_entry(entry)
+        for index, entry in zip(get_playlist_indexes(info), entries, strict=True):
+            extracted = _extract_entry(entry, index)
             if extracted:
                 results.append(extracted)
 

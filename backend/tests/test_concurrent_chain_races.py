@@ -175,10 +175,9 @@ class TestYtPostProcessor:
 
 class TestPlaylistCreationRace:
     @patch('repositories.playlists.sync_add_media_to_playlist')
-    @patch('repositories.playlists.sync_get_next_position', return_value=1)
     @patch('repositories.playlists.sync_create_playlist')
     @patch('repositories.playlists.sync_get_playlist_by_source_url')
-    def test_lost_create_race_reuses_winner(self, mock_get, mock_create, mock_pos, mock_add):
+    def test_lost_create_race_reuses_winner(self, mock_get, mock_create, mock_add):
         """Losing the insert on uq_playlists_source_url → re-fetch and use the winner."""
         winner = MagicMock(id=7, name='My Playlist')
         mock_get.side_effect = [None, winner]  # miss before create, hit after losing race
@@ -187,17 +186,18 @@ class TestPlaylistCreationRace:
         dto = _make_dto(
             playlist_name='My Playlist',
             source_playlist_url='https://www.youtube.com/playlist?list=PLrace',
+            source_playlist_index=4,
             existing_media_details_id=10,
         )
         _handle_playlist_creation(dto)
 
         assert mock_add.call_args.kwargs['playlist_id'] == 7
         assert mock_add.call_args.kwargs['media_details_id'] == 10
+        assert mock_add.call_args.kwargs['source_index'] == 4
 
     @patch('repositories.playlists.sync_add_media_to_playlist')
-    @patch('repositories.playlists.sync_get_next_position', return_value=1)
     @patch('repositories.playlists.sync_get_playlist_by_source_url')
-    def test_lost_add_race_is_swallowed(self, mock_get, mock_pos, mock_add):
+    def test_lost_add_race_is_swallowed(self, mock_get, mock_add):
         """Concurrent add of the same media (uq_playlist_media) must not kill populate."""
         mock_get.return_value = MagicMock(id=7, name='My Playlist')
         mock_add.side_effect = IntegrityError('INSERT', {}, Exception('unique'))
