@@ -42,7 +42,7 @@ from mcp_server.formatting import (
     render_overview,
     render_transcript,
 )
-from mcp_server.links import format_timestamp, source_url
+from mcp_server.links import format_timestamp, source_url, web_url
 from repositories import media_access as ma_repo
 from repositories import media_details as md_repo
 from repositories import tags as tags_repo
@@ -387,7 +387,7 @@ async def list_videos(
             duration_seconds=_whole_seconds(row.media.duration or row.transcript_end),
             transcript_blocks=row.block_count,
             transcript_chars=row.text_chars,
-            source_url=row.media.url,
+            source_url=web_url(row.media.url),
             app_url=media_app_url(principal.base_url, row.media.id, row.media.status, 0),
         )
         for row in rows

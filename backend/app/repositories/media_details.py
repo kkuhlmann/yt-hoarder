@@ -40,6 +40,7 @@ from models import (
 )
 from repositories.pagination import page_count
 from services.cleanup import delete_file
+from upload_urls import is_upload_url
 from ytdlp.files import delete_thumbnail, kept_thumbnail_path, move_thumbnail
 from ytdlp.urls import youtube_video_id
 
@@ -602,6 +603,7 @@ def _serialize_media_record(
         record_dict['download_task_status'] = record.download_task_record.status.value
     record_dict['upgrade_task'] = upgrade_task_info(record, record.download_task_record)
     record_dict['youtube_id'] = youtube_video_id(record.url)
+    record_dict['needs_details'] = is_upload_url(record.url) and not record.channel
 
     if transcript_count is not None:
         record_dict['transcript_block_count'] = transcript_count

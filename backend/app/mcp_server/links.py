@@ -37,17 +37,19 @@ def resolve_base_url(
     return f'{scheme}://{host}'
 
 
+def web_url(url: str | None) -> str | None:
+    return url if url and urlsplit(url).scheme in ('http', 'https') else None
+
+
 def source_url(url: str | None, seconds: float) -> str | None:
     """The media's original page, seeking to `seconds` with a `t` query parameter.
 
     Same shape the frontend builds for deleted media in TranscriptSegmentTable, which
     YouTube's watch and youtu.be URLs both honour.
     """
-    if not url:
+    if not web_url(url):
         return None
     parts = urlsplit(url)
-    if parts.scheme not in ('http', 'https'):
-        return None
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != 't']
     query.append(('t', str(int(seconds))))
     return urlunsplit(parts._replace(query=urlencode(query)))
