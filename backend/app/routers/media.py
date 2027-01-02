@@ -28,6 +28,7 @@ PEAKS_SAMPLE_RATE = 8000  # 8kHz mono → enough resolution for waveform peaks, 
 mimetypes.add_type('video/mp4', '.m4a')
 mimetypes.add_type('audio/ogg', '.ogg')
 mimetypes.add_type('audio/opus', '.opus')
+mimetypes.add_type('audio/wav', '.wav')
 mimetypes.add_type('video/x-matroska', '.mkv')
 
 

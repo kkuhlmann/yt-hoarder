@@ -21,10 +21,19 @@ from repositories import subscriptions as sub_repo
 from routers.sharing_routes import SharingConfig, register_sharing_routes
 from schemas import SubscriptionDTO, apply_media_type_defaults
 from serializers import serialize_subscription
+from upload_urls import is_upload_url
 
 router = APIRouter()
 
 _QUALITY_FIELDS = {'download_quality': DownloadQuality, 'audio_quality': AudioQuality}
+
+
+def _refuse_upload_url(url: str | None) -> None:
+    if url is not None and is_upload_url(str(url)):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail='This is the address of an uploaded file, which can not be subscribed to.',
+        )
 
 
 @router.get(
@@ -55,6 +64,7 @@ async def add_subscription(
     subscription: Subscription,
     caller: CookieOrExtensionCaller = Depends(get_cookie_or_extension_caller),
 ):
+    _refuse_upload_url(subscription.url)
     # A subscription's overwrite deletes and re-downloads every video of the channel the
     # user already has, on every check, and a token can't edit the subscription to stop it.
     if subscription.overwrite and caller.via_extension_token:
@@ -167,6 +177,7 @@ async def update_subscription(
             sa_repo.check_subscription_owner_or_raise, user_id, is_admin=request.state.is_admin
         ),
     )
+    _refuse_upload_url(update_info.get('url'))
     for field, quality in _QUALITY_FIELDS.items():
         if field in update_info:
             try:

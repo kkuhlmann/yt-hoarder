@@ -18,10 +18,15 @@ TRANSCRIPT_STAGING_DIRNAME = '.transcript-only'
 # deleted with the transcript kept). Kept apart from the staging, whose sweep deletes
 # anything old in it.
 THUMBNAILS_DIRNAME = '.thumbnails'
+UPLOAD_STAGING_DIRNAME = '.uploads'
 
 
 def transcript_staging_dir() -> str:
     return os.path.join(settings.storage.audio_path, TRANSCRIPT_STAGING_DIRNAME)
+
+
+def upload_staging_dir() -> str:
+    return os.path.join(settings.storage.audio_path, UPLOAD_STAGING_DIRNAME)
 
 
 def transcript_staging_base(url: str) -> str:

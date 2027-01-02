@@ -24,11 +24,12 @@ from repositories import download_jobs as dj_repo
 from repositories import media_access as media_access_repo
 from repositories import media_details as md_repo
 from repositories import task_records as tr_repo
-from repositories import users as user_repo
 from repositories.task_records import DIRECT_DOWNLOAD_PRIORITY, SLOT_HOLDING_STATUSES
 from schemas import DownloadJobDTO, DownloadRequest
 from serializers import serialize_download_job
+from services.storage_quota import get_storage_allowance
 from tasks.media import IN_PLACE_BUSY_MESSAGE
+from upload_urls import is_upload_url
 from ytdlp.urls import normalize_video_url
 
 router = APIRouter()
@@ -41,6 +42,8 @@ DELETED_RETRY_MESSAGE = 'Video was previously deleted — retry with overwrite t
 ALREADY_TRANSCRIBED_MESSAGE = (
     "You already have this video's transcript: it is in your Transcripts view and searchable."
 )
+
+UPLOAD_ADDRESS_MESSAGE = 'This is the address of an uploaded file, which can not be downloaded.'
 
 ALREADY_IN_LIBRARY_MESSAGE = 'You already have this video in your library.'
 
@@ -115,25 +118,18 @@ async def _enforce_storage_quota(user_id: int, media_type: MediaType | None) -> 
     # apply to it.
     if media_type in NO_FILE_MEDIA_TYPES:
         return
-    user = await user_repo.get_user_by_id(user_id)
-    if user is None or user.storage_limit_bytes is None:
-        return
-    usage = await user_repo.get_user_storage_usage(user_id)
-    if usage >= user.storage_limit_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                'message': 'Storage limit reached',
-                'storage_used_bytes': usage,
-                'storage_limit_bytes': user.storage_limit_bytes,
-            },
-        )
+    (await get_storage_allowance(user_id)).check()
 
 
 @router.post('/', status_code=status.HTTP_201_CREATED)
 async def download_media(
     dl_job: DownloadRequest, user_id: int = Depends(get_cookie_or_extension_user_id)
 ):
+    if is_upload_url(dl_job.url):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={'message': UPLOAD_ADDRESS_MESSAGE},
+        )
     await _enforce_storage_quota(user_id, dl_job.media_type)
 
     dl_job_dto = DownloadJobDTO.from_orm(dl_job.model_dump())

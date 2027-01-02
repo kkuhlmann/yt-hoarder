@@ -15,6 +15,7 @@ from services.cleanup import (
     cleanup_old_temp_files,
     cleanup_orphaned_thumbnails,
     cleanup_orphaned_transcript_staging,
+    cleanup_orphaned_upload_staging,
 )
 from ytdlp.files import kept_thumbnails_dir
 from ytdlp.urls import get_url_hash
@@ -27,6 +28,7 @@ def cleanup_temp_files_impl() -> dict:
     - Transcript chunk directories and audio transcript files older than configured hours
     - Incomplete download files (*.part, *.ytdl) older than 1 hour
     - Transcript-only staging files older than configured hours that no item still needs
+    - Staged uploads not written to for longer than configured hours
     - Kept thumbnails older than configured hours that no media row points at
     """
     logger.info('Running periodic cleanup of temporary files...')
@@ -37,20 +39,25 @@ def cleanup_temp_files_impl() -> dict:
     partial_deleted = cleanup_incomplete_downloads(age_hours=1)
     in_flight = {get_url_hash(url) for url in md_repo.sync_get_in_flight_transcript_only_urls()}
     staging_deleted = cleanup_orphaned_transcript_staging(age_hours, in_flight)
+    uploads_deleted = cleanup_orphaned_upload_staging(age_hours)
     referenced = md_repo.sync_get_thumbnail_paths_under(kept_thumbnails_dir())
     thumbnails_deleted = cleanup_orphaned_thumbnails(age_hours, referenced)
 
-    total_deleted = temp_deleted + partial_deleted + staging_deleted + thumbnails_deleted
+    total_deleted = (
+        temp_deleted + partial_deleted + staging_deleted + uploads_deleted + thumbnails_deleted
+    )
     logger.info(
         f'Cleanup task completed: {total_deleted} items removed '
         f'({temp_deleted} temp files, {partial_deleted} incomplete downloads, '
-        f'{staging_deleted} transcript staging files, {thumbnails_deleted} kept thumbnails)'
+        f'{staging_deleted} transcript staging files, {uploads_deleted} staged uploads, '
+        f'{thumbnails_deleted} kept thumbnails)'
     )
     return {
         'deleted_count': total_deleted,
         'temp_files_deleted': temp_deleted,
         'incomplete_downloads_deleted': partial_deleted,
         'transcript_staging_deleted': staging_deleted,
+        'upload_staging_deleted': uploads_deleted,
         'thumbnails_deleted': thumbnails_deleted,
         'age_hours': age_hours,
     }
