@@ -7,6 +7,7 @@ from yt_dlp.utils import DownloadError, ExtractorError, match_filter_func
 from config import settings
 from logger import logger
 from repositories import settings as settings_repo
+from upload_urls import is_upload_url
 from ytdlp.cookies import cookie_session
 from ytdlp.options import _get_pot_extractor_args
 from ytdlp.urls import is_youtube_url, normalize_video_url
@@ -312,7 +313,7 @@ def extract_entries_from_info(info: dict) -> list[dict]:
 
     def _extract_entry(entry: dict, playlist_index: int | None = None) -> dict | None:
         url = entry.get('url') or entry.get('webpage_url')
-        if not url:
+        if not url or is_upload_url(url):
             return None
         return {
             'url': normalize_video_url(url),

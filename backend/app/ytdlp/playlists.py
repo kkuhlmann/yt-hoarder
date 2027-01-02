@@ -5,6 +5,7 @@ from models import MediaDetails, TaskStatus
 from repositories import media_details as md_repo
 from schemas import DownloadJobDTO
 from serializers import serialize_download_job
+from upload_urls import is_upload_url
 from ytdlp.info import get_channel_from_info, get_playlist_indexes, get_url_info
 from ytdlp.urls import normalize_video_url
 
@@ -71,7 +72,7 @@ def populate_playlist_jobs(dl_job: dict, url: str) -> list[dict]:
             continue
 
         entry_url = entry.get('url') or entry.get('webpage_url')
-        if not entry_url:
+        if not entry_url or is_upload_url(entry_url):
             continue
 
         complete_job_dto = DownloadJobDTO(

@@ -29,6 +29,7 @@ from repositories.task_records import DIRECT_DOWNLOAD_PRIORITY, SLOT_HOLDING_STA
 from schemas import DownloadJobDTO, DownloadRequest
 from serializers import serialize_download_job
 from tasks.media import IN_PLACE_BUSY_MESSAGE
+from upload_urls import is_upload_url
 from ytdlp.urls import normalize_video_url
 
 router = APIRouter()
@@ -41,6 +42,8 @@ DELETED_RETRY_MESSAGE = 'Video was previously deleted — retry with overwrite t
 ALREADY_TRANSCRIBED_MESSAGE = (
     "You already have this video's transcript: it is in your Transcripts view and searchable."
 )
+
+UPLOAD_ADDRESS_MESSAGE = 'This is the address of an uploaded file, which can not be downloaded.'
 
 ALREADY_IN_LIBRARY_MESSAGE = 'You already have this video in your library.'
 
@@ -134,6 +137,11 @@ async def _enforce_storage_quota(user_id: int, media_type: MediaType | None) -> 
 async def download_media(
     dl_job: DownloadRequest, user_id: int = Depends(get_cookie_or_extension_user_id)
 ):
+    if is_upload_url(dl_job.url):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={'message': UPLOAD_ADDRESS_MESSAGE},
+        )
     await _enforce_storage_quota(user_id, dl_job.media_type)
 
     dl_job_dto = DownloadJobDTO.from_orm(dl_job.model_dump())
