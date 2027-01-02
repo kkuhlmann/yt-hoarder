@@ -1,10 +1,14 @@
 """cleanup_task_files glob safety: url-hash matching, literal titles, no wildcard sweeps."""
 
+import os
+import time
 from types import SimpleNamespace
 
 import pytest
 
+from config import settings
 from services.cleanup import cleanup_task_files
+from tasks.scheduling import cleanup_temp_files_impl
 from ytdlp.urls import get_url_hash
 
 
@@ -71,3 +75,27 @@ def test_wildcard_title_does_not_sweep_unrelated_partials(media_dirs):
 
 def test_no_title_or_url_is_a_noop(media_dirs):
     assert cleanup_task_files() == 0
+
+
+def _age(path, hours):
+    then = time.time() - hours * 3600
+    os.utime(path, (then, then))
+
+
+def test_the_daily_cleanup_removes_only_old_staged_uploads(clean_database, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings.storage, 'audio_path', str(tmp_path))
+    monkeypatch.setattr(settings.storage, 'video_path', str(tmp_path / 'video'))
+    staging = tmp_path / '.uploads'
+    staging.mkdir()
+    left_by_a_crash = staging / 'old'
+    still_coming_in = staging / 'new'
+    for path, hours in ((left_by_a_crash, 25), (still_coming_in, 2)):
+        path.write_bytes(b'x')
+        _age(path, hours)
+
+    result = cleanup_temp_files_impl()
+
+    assert not left_by_a_crash.exists()
+    assert still_coming_in.exists()
+    assert result['upload_staging_deleted'] == 1
+    assert result['deleted_count'] == 1

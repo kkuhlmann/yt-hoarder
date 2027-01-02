@@ -7,7 +7,7 @@ from pathlib import Path
 
 from config import settings
 from logger import logger
-from ytdlp.files import kept_thumbnails_dir, transcript_staging_dir
+from ytdlp.files import kept_thumbnails_dir, transcript_staging_dir, upload_staging_dir
 from ytdlp.urls import get_url_hash
 
 SIDECAR_EXTENSIONS = (
@@ -128,6 +128,28 @@ def cleanup_orphaned_transcript_staging(age_hours: int, in_flight_hashes: set[st
                 deleted += 1
         except OSError as e:
             logger.warning(f'Failed to delete transcript staging file {item}: {e}')
+    return deleted
+
+
+def cleanup_orphaned_upload_staging(age_hours: int) -> int:
+    """Delete staged uploads that a crash left behind.
+
+    The age is that of the last write, so a file that is still coming in is never old.
+    """
+    staging_dir = Path(upload_staging_dir())
+    if not staging_dir.is_dir():
+        return 0
+
+    cutoff = time.time() - age_hours * 3600
+    deleted = 0
+    for item in staging_dir.iterdir():
+        try:
+            if item.is_file() and item.stat().st_mtime < cutoff:
+                item.unlink()
+                logger.info(f'Deleted orphaned upload staging file: {item}')
+                deleted += 1
+        except OSError as e:
+            logger.warning(f'Failed to delete upload staging file {item}: {e}')
     return deleted
 
 
