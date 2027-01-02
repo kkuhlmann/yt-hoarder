@@ -22,6 +22,7 @@ most of what you can't get from the code is there, not here.
 | `backend/tests/` | `testing.md` | Running the suite, the conftest fixture chain, and why each piece of it is load-bearing |
 | `app/ytdlp/` | `ytdlp.md` | Player clients, Deno, the three throttling knobs, POT provider keys, cookie handling, impersonation |
 | `app/mcp_server/`, `repositories/access_tokens.py`, `routers/tokens.py`, `routers/extension.py`, `routers/uploads.py` | `mcp.md` | Why the MCP transport must be stateless, Route not Mount, its own bearer auth, token scopes and the REST bearer paths of the extension and of uploads, the token validity rules, the logging restore, in-app link base URLs |
+| `upload_urls.py`, `routers/uploads.py`, `repositories/uploads.py`, `services/uploads.py`, `services/media_probe.py`, `services/storage_quota.py` | `uploads.md` | Uploaded files: the made-up address and where it must be refused, skipping what was sent before, staging and the move into the library, telling what a file is |
 | `extension/`, `.github/workflows/extension*.yml` | `extension.md` | The browser extension: its permission model, background-only fetches, URL rules mirroring `ytdlp/urls.py`, per-browser manifests, finding the API base, release tags |
 
 **New guidance goes in whichever file matches its scope.** Add it here only if it applies everywhere;
