@@ -1,4 +1,4 @@
-"""Personal access tokens: the bearer credentials the MCP endpoint and the extension use."""
+"""Personal access tokens: the bearer credentials of MCP, the extension and upload scripts."""
 
 import hashlib
 import secrets

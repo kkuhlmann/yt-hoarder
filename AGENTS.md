@@ -21,7 +21,7 @@ most of what you can't get from the code is there, not here.
 | Dockerfiles, compose files, workflows, `Taskfile.yml`, `setup.sh`, `config.py` | `deployment.md` | The compose-file chain, Taskfile container traps, multi-arch images and GHCR, config precedence and plumbing |
 | `backend/tests/` | `testing.md` | Running the suite, the conftest fixture chain, and why each piece of it is load-bearing |
 | `app/ytdlp/` | `ytdlp.md` | Player clients, Deno, the three throttling knobs, POT provider keys, cookie handling, impersonation |
-| `app/mcp_server/`, `repositories/access_tokens.py`, `routers/tokens.py`, `routers/extension.py` | `mcp.md` | Why the MCP transport must be stateless, Route not Mount, its own bearer auth, token scopes and the extension's REST bearer path, the token validity rules, the logging restore, in-app link base URLs |
+| `app/mcp_server/`, `repositories/access_tokens.py`, `routers/tokens.py`, `routers/extension.py`, `routers/uploads.py` | `mcp.md` | Why the MCP transport must be stateless, Route not Mount, its own bearer auth, token scopes and the REST bearer paths of the extension and of uploads, the token validity rules, the logging restore, in-app link base URLs |
 | `extension/`, `.github/workflows/extension*.yml` | `extension.md` | The browser extension: its permission model, background-only fetches, URL rules mirroring `ytdlp/urls.py`, per-browser manifests, finding the API base, release tags |
 
 **New guidance goes in whichever file matches its scope.** Add it here only if it applies everywhere;
@@ -63,9 +63,10 @@ history (`/history`) is always the caller's own and ignores `admin_view`.
 
 **Personal access tokens are scoped, and each scope opens one surface only.** `mcp` tokens
 authenticate `/mcp`; `extension` tokens authenticate only `POST /ytdl/`, `POST /subscriptions`,
-`GET /extension/me` and `GET /extension/tasks`, through route dependencies rather than the auth
-middleware. Every other REST route stays cookie-only, and the cookie never authenticates MCP or the
-extension routes. A token acts as its user, never with admin view, and dies with a password change.
+`GET /extension/me` and `GET /extension/tasks`; `upload` tokens authenticate only `/uploads`. Both
+REST scopes go through route dependencies rather than the auth middleware. Every other REST route
+stays cookie-only, and the cookie never authenticates MCP, `/extension` or `/uploads`. A token acts as
+its user, never with admin view, and dies with a password change.
 
 **Password recovery has no email integration**: every path is trust- or filesystem-based, and session
 invalidation (the middleware drops any token whose `iat` predates `User.password_changed_at`) is the

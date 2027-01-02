@@ -242,6 +242,7 @@ class TokenScope(str, Enum):
     MCP = 'mcp'
     # What each scope opens is decided by the route dependencies; see .claude/rules/mcp.md.
     EXTENSION = 'extension'
+    UPLOAD = 'upload'
 
 
 class PersonalAccessToken(SQLModel, table=True):

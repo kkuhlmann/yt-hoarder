@@ -32,6 +32,7 @@ from routers.stats import router as stats_router
 from routers.subscriptions import router as subscriptions_router
 from routers.task_records import router as tasks_router
 from routers.tokens import router as tokens_router
+from routers.uploads import router as uploads_router
 from routers.ytdl_router import router as ytdl_router
 from tasks import register_all_jobs
 from tasks.registry import build_cron_jobs
@@ -184,6 +185,7 @@ app.include_router(settings_router, tags=['settings'], prefix=f'{API_PREFIX}/set
 app.include_router(stats_router, tags=['stats'], prefix=f'{API_PREFIX}/stats')
 app.include_router(history_router, tags=['history'], prefix=f'{API_PREFIX}/history')
 app.include_router(extension_router, tags=['extension'], prefix=f'{API_PREFIX}/extension')
+app.include_router(uploads_router, tags=['uploads'], prefix=f'{API_PREFIX}/uploads')
 # Always registered, answering 404 while mcp.enabled is off, so it is indistinguishable
 # from an unknown path then. Both spellings, ahead of the SPA catch-all below.
 app.add_route(f'{API_PREFIX}/mcp', mcp_endpoint, include_in_schema=False)
