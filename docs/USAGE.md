@@ -7,6 +7,7 @@ behave.
 - [Getting started](#getting-started)
 - [Tabs](#tabs)
 - [Download options](#download-options)
+- [Uploading your own files](#uploading-your-own-files)
 - [Subscription options](#subscription-options)
 - [Searching](#searching)
 - [Play history](#play-history)
@@ -54,6 +55,11 @@ The choices beside the URL box on the **Library** tab. They apply to that submis
 | **Transcript** | Makes the item searchable by spoken content. Uses the video's English YouTube captions (manual or auto-generated) when they can be fetched, and transcribes it with Whisper after it downloads otherwise — a caption fetch that fails never fails the download. |
 | **Quality** | Caps the resolution — **Best** takes the highest available, otherwise the best format at or below the height you pick (1440p–360p). |
 | **Quality** (audio-only) | Caps the bitrate. **Best** and **128 kbps** copy YouTube's native AAC stream untouched; 96/64/48 kbps re-encode down to hit the target. |
+
+## Uploading your own files
+
+Audio and video you already have can be sent into your library with a script, whole folders at a
+time. See [UPLOADS.md](UPLOADS.md).
 
 ## Subscription options
 
