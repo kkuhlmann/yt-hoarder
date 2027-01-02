@@ -107,6 +107,7 @@ Updates are opt-in, and they are also how you get a newer yt-dlp. To build from 
 | Guide | Covers |
 |---|---|
 | [Usage](docs/USAGE.md) | Tabs, download and subscription options, search, play history, transcripts |
+| [Uploading files](docs/UPLOADS.md) | Sending your own audio and video with a script, and the upload address |
 | [Configuration](docs/CONFIGURATION.md) | `config.yml`, live settings, throttling, release pinning, AI agents |
 | [Offline mode](docs/OFFLINE.md) | HTTPS setup, saving media to a phone, what works offline |
 | [Browser extension](docs/EXTENSION.md) | Installing and connecting the Chrome and Firefox extension |

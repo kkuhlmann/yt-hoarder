@@ -1,0 +1,9 @@
+extend = "../backend/pyproject.toml"
+# upload_media.py is copied to other computers, which may run an older Python than the app.
+target-version = "py39"
+
+[lint.per-file-ignores]
+# Command line scripts: stdout is their user interface, and the folder is no package.
+# S105 takes the name of the token's environment variable for a password, and what PERF203 and
+# SIM905 save does not matter here.
+"*.py" = ["T201", "INP001", "S105", "PERF203", "SIM905"]

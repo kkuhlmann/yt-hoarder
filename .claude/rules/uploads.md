@@ -11,6 +11,9 @@ paths:
   - "backend/tests/routers/test_uploads.py"
   - "backend/tests/routers/test_upload_transcripts.py"
   - "backend/tests/test_upload_conversion.py"
+  - "backend/tests/test_upload_script.py"
+  - "scripts/**"
+  - "docs/UPLOADS.md"
 ---
 
 # Uploaded files
@@ -124,6 +127,16 @@ the two can't drift apart. How the job is cancelled, ended and resumed is in `or
   the converted file, since a recording made by a browser has no duration in it.
 - **Errors reach the user only as a `ConversionError`**, whose text is written for them. The cause is in
   the log.
+
+## The script and the docs page
+
+`scripts/upload_media.py` and `docs/UPLOADS.md` repeat the routes, parameters and answers, so a
+change to `routers/uploads.py` goes into both.
+
+- **The script is one file with only the standard library, for Python 3.9**, since users copy it to
+  other computers. `scripts/ruff.toml` holds Ruff to that version.
+- **It sends `Expect: 100-continue`**, so a 401, 429 or storage limit, all decided before the body is
+  read, is answered without the file being sent.
 
 ## Tests
 
