@@ -20,12 +20,13 @@ from config import settings
 from logger import logger
 from models import MediaDetails, MediaType, TaskRecord, TaskStatus, TaskType
 from orchestrator import OrchestratorNotRunningError, orch
-from orchestrator.recovery import build_conversion_spec
+from orchestrator.recovery import build_conversion_spec, build_transcript_spec
 from progress_publisher import publish_status_change
 from repositories import task_records as tr_repo
 from repositories import uploads as uploads_repo
 from repositories.task_records import DIRECT_DOWNLOAD_PRIORITY
 from repositories.uploads import KnownUpload, NewUpload, StoreResult, UploadedItem
+from serializers import media_details_to_dto, serialize_media_details
 from services.cleanup import delete_file
 from services.media_probe import MediaProbe, extension_if_kept, extract_thumbnail, probe_media
 from services.storage_quota import StorageAllowance, get_storage_allowance
@@ -66,6 +67,7 @@ class UploadRequest:
     title: str | None
     channel: str | None
     again: bool
+    transcript: bool
 
 
 @contextmanager
@@ -142,12 +144,16 @@ async def store_upload(staged: StagedFile, request: UploadRequest) -> StoreResul
     )
     extension = extension_if_kept(probe)
     if extension is None:
-        return await asyncio.to_thread(_queue_conversion, staged, item, request.again)
-    return await asyncio.to_thread(_store, staged, item, request.again, probe, extension)
+        return await asyncio.to_thread(_queue_conversion, staged, item, request)
+    return await asyncio.to_thread(_store, staged, item, request, probe, extension)
 
 
 def _store(
-    staged: StagedFile, item: UploadedItem, again: bool, probe: MediaProbe, extension: str
+    staged: StagedFile,
+    item: UploadedItem,
+    request: UploadRequest,
+    probe: MediaProbe,
+    extension: str,
 ) -> StoreResult:
     upload = NewUpload(
         **vars(item),
@@ -155,15 +161,23 @@ def _store(
         file_size_bytes=staged.size,
         duration=probe.duration,
     )
-    store = partial(uploads_repo.sync_store_upload, again=again)
+    store = partial(
+        uploads_repo.sync_store_upload,
+        again=request.again,
+        transcript_priority=DIRECT_DOWNLOAD_PRIORITY if request.transcript else None,
+    )
     with _full_disk_is_507():
         result = _move_into_library(staged.path, upload, store, original=staged.path, probe=probe)
     if result.task_id:
         _welcome(result)
+    if result.transcript is not None:
+        _submit_transcript(result.transcript, result.media)
     return result
 
 
-def _queue_conversion(staged: StagedFile, item: UploadedItem, again: bool) -> StoreResult:
+def _queue_conversion(
+    staged: StagedFile, item: UploadedItem, request: UploadRequest
+) -> StoreResult:
     """Keep the file for a conversion job, which makes it an item later."""
     source = None
 
@@ -174,13 +188,19 @@ def _queue_conversion(staged: StagedFile, item: UploadedItem, again: bool) -> St
 
     try:
         result = uploads_repo.sync_queue_conversion(
-            item, again=again, priority=DIRECT_DOWNLOAD_PRIORITY, keep_source=keep_source
+            item,
+            again=request.again,
+            priority=DIRECT_DOWNLOAD_PRIORITY,
+            keep_source=keep_source,
+            transcript=request.transcript,
         )
     except Exception:
         if source:
             _discard(source)
         raise
 
+    if result.transcript is not None:
+        _publish_queued(result.transcript)
     if result.task is not None:
         _submit_conversion(result.task)
     return result
@@ -188,13 +208,26 @@ def _queue_conversion(staged: StagedFile, item: UploadedItem, again: bool) -> St
 
 def _submit_conversion(task: TaskRecord) -> None:
     logger.info(f'User {task.user_id} uploaded a file to convert: task {task.task_id}')
-    publish_status_change(
-        task.task_id, task.status.value, task.status_message, user_id=task.user_id
-    )
+    _publish_queued(task)
     try:
         orch.submit_from_thread(build_conversion_spec(task))
     except OrchestratorNotRunningError:
         logger.warning('Orchestrator not running; conversion left queued for startup recovery')
+
+
+def _publish_queued(task: TaskRecord) -> None:
+    publish_status_change(
+        task.task_id, task.status.value, task.status_message, user_id=task.user_id
+    )
+
+
+def _submit_transcript(task: TaskRecord, media: MediaDetails) -> None:
+    _publish_queued(task)
+    payload = serialize_media_details(media_details_to_dto(media))
+    try:
+        orch.submit_from_thread(build_transcript_spec(task, payload))
+    except OrchestratorNotRunningError:
+        logger.warning('Orchestrator not running; transcript left queued for startup recovery')
 
 
 def store_converted(

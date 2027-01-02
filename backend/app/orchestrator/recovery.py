@@ -133,16 +133,6 @@ def find_chained_queued_transcript(download_task_id: str) -> TaskRecord | None:
 
 def build_download_spec(record: TaskRecord, payload: dict) -> JobSpec:
     """JobSpec for a download TaskRecord, with its chained transcript attached."""
-    downstream = None
-    transcript = find_chained_queued_transcript(record.task_id)
-    if transcript is not None:
-        downstream = JobSpec(
-            job_name=TRANSCRIPT_JOB,
-            task_id=transcript.task_id,
-            priority=transcript.priority if transcript.priority is not None else 5,
-            queue_sequence=transcript.queue_sequence,
-            user_id=transcript.user_id,
-        )
     return JobSpec(
         job_name=DOWNLOAD_JOB,
         args=(payload,),
@@ -150,7 +140,20 @@ def build_download_spec(record: TaskRecord, payload: dict) -> JobSpec:
         priority=record.priority if record.priority is not None else 5,
         queue_sequence=record.queue_sequence,
         user_id=record.user_id,
-        downstream=downstream,
+        downstream=_chained_transcript_spec(record.task_id),
+    )
+
+
+def _chained_transcript_spec(upstream_task_id: str) -> JobSpec | None:
+    transcript = find_chained_queued_transcript(upstream_task_id)
+    if transcript is None:
+        return None
+    return JobSpec(
+        job_name=TRANSCRIPT_JOB,
+        task_id=transcript.task_id,
+        priority=transcript.priority if transcript.priority is not None else 5,
+        queue_sequence=transcript.queue_sequence,
+        user_id=transcript.user_id,
     )
 
 
@@ -201,6 +204,7 @@ def build_conversion_spec(record: TaskRecord) -> JobSpec:
         priority=record.priority,
         queue_sequence=record.queue_sequence,
         user_id=record.user_id,
+        downstream=_chained_transcript_spec(record.task_id),
     )
 
 
@@ -246,12 +250,12 @@ def _cancel_on_purge(record: TaskRecord) -> None:
     )
 
 
-def _resume_conversion(orch, record: TaskRecord) -> bool:
+def _resume_conversion(orch, record: TaskRecord) -> JobSpec | None:
     if not os.path.isfile(conversion_source_path(record.task_id)):
         uploads_repo.sync_end_conversion(
             record.task_id, TaskStatus.FAILED, uploads_repo.UPLOAD_GONE_MESSAGE
         )
-        return False
+        return None
     if record.status == TaskStatus.IN_PROGRESS:
         tr_repo.sync_update_one(
             record.task_id,
@@ -261,8 +265,9 @@ def _resume_conversion(orch, record: TaskRecord) -> bool:
                 'percent_complete': 0,
             },
         )
-    orch.submit_from_thread(build_conversion_spec(record))
-    return True
+    spec = build_conversion_spec(record)
+    orch.submit_from_thread(spec)
+    return spec
 
 
 def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — one pass over every resumable TaskRecord status; the branches are the status matrix
@@ -277,7 +282,7 @@ def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — o
     - DOWNLOAD QUEUED / IN_PROGRESS / POSTPROCESSING → re-enqueued (yt-dlp
       resumes .part files); interrupted rows are reset to QUEUED first.
     - TRANSCRIPT QUEUED (upstream complete/absent) → re-enqueued standalone;
-      chained-QUEUED transcripts ride along as their download's downstream.
+      chained-QUEUED transcripts ride along as their download's or conversion's downstream.
     - TRANSCRIPT IN_PROGRESS → partial blocks deleted, re-enqueued with
       retry_count+1 (FAILED past the transcript retry policy).
     - CLIP QUEUED / IN_PROGRESS → FAILED (quick, user-interactive jobs; the UI
@@ -347,7 +352,7 @@ def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — o
 
         elif record.task_type == TaskType.TRANSCRIPT_GENERATION:
             if record.task_id in chained_transcript_ids:
-                continue  # rides along as its download's downstream
+                continue  # rides along as its upstream's downstream
             if record.status == TaskStatus.QUEUED and _upstream_still_pending(record):
                 # Upstream download wasn't recoverable as a chain head (e.g. it
                 # is in RETRY) — leave the transcript queued; it re-dispatches
@@ -410,7 +415,10 @@ def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — o
             stats['resumed'] += 1
 
         elif record.task_type == TaskType.MEDIA_CONVERSION:
-            stats['resumed' if _resume_conversion(orch, record) else 'failed'] += 1
+            spec = _resume_conversion(orch, record)
+            if spec is not None and spec.downstream is not None:
+                chained_transcript_ids.add(spec.downstream.task_id)
+            stats['resumed' if spec else 'failed'] += 1
 
         else:
             _mark_unrecoverable(record, 'Interrupted by restart')

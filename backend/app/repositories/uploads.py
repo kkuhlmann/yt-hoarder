@@ -5,8 +5,9 @@ An upload is one row per user and content, under the address upload_urls.upload_
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
+from typing import Literal
 
 from sqlalchemy import and_, exists, or_, update
 from sqlalchemy.exc import IntegrityError
@@ -23,15 +24,18 @@ from models import (
     TaskRecord,
     TaskStatus,
     TaskType,
+    TranscriptBlock,
     utc_now,
 )
 from repositories.media_access import sync_add_access_bulk
 from repositories.media_details import has_playable_file
+from repositories.task_records.statements import mark_downstream_stmt
 from upload_urls import upload_url
 from ytdlp.files import delete_conversion_staging
 
 UPLOADED_MESSAGE = 'Uploaded'
 CONVERSION_QUEUED_MESSAGE = 'Waiting to be converted'
+TRANSCRIPT_QUEUED_MESSAGE = 'Waiting for transcript generation...'
 CONVERTING_MESSAGE = 'Converting...'
 CANCELLED_MESSAGE = 'Cancelled by user'
 UPLOAD_GONE_MESSAGE = 'The uploaded file is gone. Send the file again.'
@@ -39,6 +43,8 @@ CONVERSION_BROKE_OFF_MESSAGE = 'The conversion stopped unexpectedly. Send the fi
 
 _UNSUCCESSFUL_STATUSES = (TaskStatus.FAILED, TaskStatus.CANCELLED)
 _CONVERTING_STATUSES = (TaskStatus.QUEUED, TaskStatus.IN_PROGRESS)
+
+TranscriptStatus = Literal['queued', 'running', 'complete', 'failed', 'cancelled']
 
 
 class SkipReason(str, Enum):
@@ -119,6 +125,7 @@ class StoreResult:
     task: TaskRecord | None = None
     skip_reason: SkipReason | None = None
     replaced_thumbnail: str | None = None
+    transcript: TaskRecord | None = None
 
     @property
     def task_id(self) -> str | None:
@@ -165,8 +172,71 @@ async def get_upload_by_id(user_id: int, media_details_id: int) -> KnownUpload |
         return _known_upload((await session.execute(stmt)).first())
 
 
+def _transcript_state_stmt(media_details_id: int):
+    has_blocks = exists().where(TranscriptBlock.media_details_id == media_details_id)
+    return (
+        select(TaskRecord.status, has_blocks)
+        .select_from(MediaDetails)
+        .outerjoin(TaskRecord, TaskRecord.id == MediaDetails.transcript_task_record_id)
+        .where(MediaDetails.id == media_details_id)
+    )
+
+
+def _transcript_status(task_status: TaskStatus | None, has_blocks: bool) -> TranscriptStatus | None:
+    if task_status in (TaskStatus.QUEUED, TaskStatus.RETRY):
+        return 'queued'
+    if task_status in (TaskStatus.IN_PROGRESS, TaskStatus.POSTPROCESSING):
+        return 'running'
+    if has_blocks or task_status == TaskStatus.COMPLETE:
+        return 'complete'
+    if task_status in (TaskStatus.FAILED, TaskStatus.UPSTREAM_FAILED):
+        return 'failed'
+    if task_status == TaskStatus.CANCELLED:
+        return 'cancelled'
+    return None
+
+
+async def get_transcript_status(media_details_id: int) -> TranscriptStatus | None:
+    async with db.get_async_session() as session:
+        row = (await session.execute(_transcript_state_stmt(media_details_id))).one()
+        return _transcript_status(*row)
+
+
+def _queue_transcript(
+    session: Session,
+    media: MediaDetails,
+    user_id: int,
+    priority: int,
+    upstream_task_ids: list[str] | None = None,
+) -> TaskRecord | None:
+    row = session.execute(_transcript_state_stmt(media.id)).one()
+    if _transcript_status(*row) in ('queued', 'running', 'complete'):
+        return None
+    record = TaskRecord(
+        task_id=str(uuid.uuid4()),
+        task_type=TaskType.TRANSCRIPT_GENERATION,
+        status=TaskStatus.QUEUED,
+        status_message=TRANSCRIPT_QUEUED_MESSAGE,
+        title=media.title or '',
+        channel=media.channel,
+        media_type=media.media_type,
+        user_id=user_id,
+        priority=priority,
+        queue_sequence=session.scalar(select(TASK_QUEUE_SEQUENCE.next_value())),
+        upstream_task_ids=upstream_task_ids,
+    )
+    session.add(record)
+    session.flush()
+    media.transcript_task_record_id = record.id
+    return record
+
+
 def sync_store_upload(
-    upload: NewUpload, *, again: bool, place_file: Callable[[], str | None]
+    upload: NewUpload,
+    *,
+    again: bool,
+    place_file: Callable[[], str | None],
+    transcript_priority: int | None = None,
 ) -> StoreResult:
     """Make the uploaded file an item, or say why the user's earlier one stands.
 
@@ -175,13 +245,16 @@ def sync_store_upload(
     uploads only one touches the file, and a file that can't be placed leaves no row.
     """
     try:
-        return _store_once(upload, again, place_file)
+        return _store_once(upload, again, place_file, transcript_priority)
     except IntegrityError:
-        return _store_once(upload, again, place_file)
+        return _store_once(upload, again, place_file, transcript_priority)
 
 
 def _store_once(
-    upload: NewUpload, again: bool, place_file: Callable[[], str | None]
+    upload: NewUpload,
+    again: bool,
+    place_file: Callable[[], str | None],
+    transcript_priority: int | None,
 ) -> StoreResult:
     with db.sync_session() as session:
         known, standing = _lock_known_upload(session, upload, again)
@@ -191,7 +264,11 @@ def _store_once(
         media = known.media if known else MediaDetails(url=upload.url, media_type=upload.media_type)
         session.add_all([record, media])
         session.flush()
-        return _make_item(session, media, record, upload, place_file)
+        result = _make_item(session, media, record, upload, place_file)
+        if transcript_priority is None:
+            return result
+        transcript = _queue_transcript(session, media, upload.user_id, transcript_priority)
+        return replace(result, transcript=transcript)
 
 
 def _lock_known_upload(
@@ -265,7 +342,12 @@ def _make_item(
 
 
 def sync_queue_conversion(
-    upload: UploadedItem, *, again: bool, priority: int, keep_source: Callable[[str], None]
+    upload: UploadedItem,
+    *,
+    again: bool,
+    priority: int,
+    keep_source: Callable[[str], None],
+    transcript: bool = False,
 ) -> StoreResult:
     """Make a row and a QUEUED task for a file that has to be converted first, or say why the
     user's earlier upload of it stands.
@@ -273,17 +355,21 @@ def sync_queue_conversion(
     `keep_source` gets the task_id and puts the file where the conversion finds it. It is
     called before the commit, so there is never a task without its file.
 
-    An item that is there already (deleted, or kept without its file) only gets the link to
-    the task until the conversion has succeeded.
+    An item that is there already (deleted, or kept without its file) only gets the links to
+    the tasks until the conversion has succeeded.
     """
     try:
-        return _queue_once(upload, again, priority, keep_source)
+        return _queue_once(upload, again, priority, keep_source, transcript)
     except IntegrityError:
-        return _queue_once(upload, again, priority, keep_source)
+        return _queue_once(upload, again, priority, keep_source, transcript)
 
 
 def _queue_once(
-    upload: UploadedItem, again: bool, priority: int, keep_source: Callable[[str], None]
+    upload: UploadedItem,
+    again: bool,
+    priority: int,
+    keep_source: Callable[[str], None],
+    transcript: bool,
 ) -> StoreResult:
     with db.sync_session() as session:
         known, standing = _lock_known_upload(session, upload, again)
@@ -310,8 +396,13 @@ def _queue_once(
             sync_add_access_bulk([upload.user_id], [media.id], session=session)
         media.download_task_record_id = record.id
         session.flush()
+        transcript_record = (
+            _queue_transcript(session, media, upload.user_id, priority, [record.task_id])
+            if transcript
+            else None
+        )
         keep_source(record.task_id)
-        return StoreResult(media=media, task=record)
+        return StoreResult(media=media, task=record, transcript=transcript_record)
 
 
 def _release_cancelled_slot(session: Session, upload: UploadedItem) -> None:
@@ -400,6 +491,14 @@ def sync_finish_conversion(
         return _make_item(session, media, record, upload, place_file)
 
 
+def _end_downstream_stmt(conversion_status: TaskStatus):
+    if conversion_status == TaskStatus.CANCELLED:
+        return mark_downstream_stmt(
+            TaskStatus.CANCELLED, 'Cancelled due to upstream task cancellation'
+        )
+    return mark_downstream_stmt(TaskStatus.UPSTREAM_FAILED)
+
+
 def sync_end_conversion(
     task_id: str, status: TaskStatus, message: str, error_code: str | None = None
 ) -> bool:
@@ -420,6 +519,7 @@ def sync_end_conversion(
             record.updated_at = utc_now()
             if media is not None and media.status in _CONVERTING_STATUSES:
                 media.status = status
+            session.execute(_end_downstream_stmt(status), {'upstream_tid': task_id})
     delete_conversion_staging(task_id)
     return record is not None
 

@@ -10,7 +10,7 @@ from dependencies import get_upload_token
 from models import MediaType, TaskStatus
 from repositories import uploads as uploads_repo
 from repositories.access_tokens import ResolvedToken
-from repositories.uploads import KnownUpload, SkipReason, StoreResult
+from repositories.uploads import KnownUpload, SkipReason, StoreResult, TranscriptStatus
 from services.storage_quota import StorageAllowance, get_storage_allowance
 from services.uploads import EMPTY_MESSAGE, UploadRequest, staged_upload, store_upload
 
@@ -29,6 +29,7 @@ class UploadResult(BaseModel):
     title: str | None
     channel: str | None
     media_type: MediaType
+    transcript: TranscriptStatus | None
 
 
 class UploadCheck(BaseModel):
@@ -45,6 +46,7 @@ class UploadStatus(BaseModel):
     media_type: MediaType
     status: Literal['converting', 'complete', 'failed', 'cancelled', 'deleted']
     message: str | None
+    transcript: TranscriptStatus | None
 
 
 @router.get('/ping', response_model=UploadIdentity)
@@ -93,6 +95,7 @@ async def get_upload_status(
         media_type=known.media.media_type,
         status=_status_name(known),
         message=known.message,
+        transcript=await uploads_repo.get_transcript_status(known.media.id),
     )
 
 
@@ -125,6 +128,13 @@ async def upload_media(
     title: str | None = None,
     channel: str | None = None,
     again: bool = False,
+    transcript: Annotated[
+        bool,
+        Query(
+            description='Also make a transcript of the file, after its conversion if it needs one. '
+            'A skipped file gets none.'
+        ),
+    ] = False,
     resolved: ResolvedToken = Depends(get_upload_token),
 ):
     """Store an audio or video file in the library of the token's user.
@@ -141,7 +151,12 @@ async def upload_media(
     _check_announced_size(request.headers.get('content-length'), allowance)
 
     upload = UploadRequest(
-        user_id=user_id, filename=filename, title=title, channel=channel, again=again
+        user_id=user_id,
+        filename=filename,
+        title=title,
+        channel=channel,
+        again=again,
+        transcript=transcript,
     )
     try:
         async with staged_upload(request.stream(), allowance) as staged:
@@ -154,6 +169,9 @@ async def upload_media(
     if result.skip_reason is not None:
         response.status_code = status.HTTP_200_OK
     item = result.task or result.media
+    transcript_status = None
+    if result.skip_reason is None:
+        transcript_status = await uploads_repo.get_transcript_status(result.media.id)
     return UploadResult(
         status=_result_status(result),
         reason=result.skip_reason,
@@ -162,6 +180,7 @@ async def upload_media(
         title=item.title,
         channel=item.channel,
         media_type=item.media_type,
+        transcript=transcript_status,
     )
 
 

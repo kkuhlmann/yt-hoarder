@@ -533,13 +533,13 @@ def test_two_identical_uploads_at_once_make_one_item(
     both_ready = threading.Barrier(2, timeout=20)
     store = uploads_repo.sync_store_upload
 
-    def store_together(upload, *, again, place_file):
+    def store_together(upload, *, place_file, **options):
         def place_once_the_other_has_looked():
             time.sleep(1)
             return place_file()
 
         both_ready.wait()
-        return store(upload, again=again, place_file=place_once_the_other_has_looked)
+        return store(upload, place_file=place_once_the_other_has_looked, **options)
 
     monkeypatch.setattr(uploads_repo, 'sync_store_upload', store_together)
     responses = []
@@ -875,6 +875,7 @@ def test_the_status_of_an_upload(owner, samples):
         'media_type': 'AUDIO',
         'status': 'complete',
         'message': 'Uploaded',
+        'transcript': None,
     }
 
 
