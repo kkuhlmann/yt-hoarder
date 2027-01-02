@@ -36,9 +36,9 @@ endpoint answers 200 with a page of HTML, which no client can tell from a real r
 worker deciding whether a reply is cacheable least of all. `resolve_spa_file` returns `None` for those paths;
 everything else still falls back to the shell so client-side routes keep booting. The MCP endpoint
 (`{API_PREFIX}/mcp`, `mcp_server/http.py`) is registered there too, as two exact routes ahead of the
-catch-all. Personal access tokens, for MCP and for the browser extension, are managed under
-`/auth/tokens`; `/extension/me` is how the extension checks its token and `/extension/tasks` is the
-task list its popup polls. `/history` records play sessions and serves the listening stats and the
+catch-all. Personal access tokens, for MCP, the browser extension and uploads, are managed under
+`/auth/tokens`; `/uploads` takes upload tokens only; `/extension/me` is how the extension checks its
+token and `/extension/tasks` is the task list its popup polls. `/history` records play sessions and serves the listening stats and the
 History browser; **every route there is scoped to the caller and ignores `admin_view`**, because play
 history is personal.
 

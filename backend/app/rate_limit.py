@@ -104,6 +104,9 @@ EXTENSION_AUTH_FAIL_LIMITER = SlidingWindowLimiter(limit=30, window_seconds=300)
 # can never use up the submits' share of EXTENSION_TOKEN_LIMITER, or the reverse.
 EXTENSION_POLL_LIMITER = SlidingWindowLimiter(limit=60, window_seconds=60)
 
+UPLOAD_TOKEN_LIMITER = SlidingWindowLimiter(limit=240, window_seconds=60)
+UPLOAD_AUTH_FAIL_LIMITER = SlidingWindowLimiter(limit=30, window_seconds=300)
+
 ALL_LIMITERS = (
     LOGIN_LIMITER,
     REGISTER_LIMITER,
@@ -113,6 +116,8 @@ ALL_LIMITERS = (
     EXTENSION_TOKEN_LIMITER,
     EXTENSION_AUTH_FAIL_LIMITER,
     EXTENSION_POLL_LIMITER,
+    UPLOAD_TOKEN_LIMITER,
+    UPLOAD_AUTH_FAIL_LIMITER,
 )
 
 

@@ -1,4 +1,4 @@
-"""Personal access tokens for MCP and the browser extension, managed with the cookie session."""
+"""Personal access tokens of every scope, managed with the cookie session."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
@@ -76,7 +76,7 @@ async def create_token(body: TokenCreateRequest, user_id: int = Depends(get_requ
 
     `scope` decides where it works: `mcp` for the MCP endpoint (only while the MCP server
     is enabled), `extension` for the browser extension, which can only add downloads and
-    subscriptions.
+    subscriptions, `upload` for scripts, which can only send files in.
     """
     if body.scope is TokenScope.MCP and not settings.mcp.enabled:
         raise HTTPException(

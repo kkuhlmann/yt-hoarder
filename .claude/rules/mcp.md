@@ -4,9 +4,11 @@ paths:
   - "backend/app/repositories/access_tokens.py"
   - "backend/app/routers/tokens.py"
   - "backend/app/routers/extension.py"
+  - "backend/app/routers/uploads.py"
   - "backend/tests/test_mcp_*.py"
   - "backend/tests/routers/test_extension_tokens.py"
   - "backend/tests/routers/test_tokens.py"
+  - "backend/tests/routers/test_upload_tokens.py"
 ---
 
 # MCP server and personal access tokens
@@ -58,19 +60,21 @@ authenticates MCP. User-facing setup is in `docs/CONFIGURATION.md` → *AI agent
 - **`last_used_at` is written at most once a minute** through a guarded `UPDATE … WHERE last_used_at
   < now - 60s`, so concurrent calls don't race or write on every request.
 
-## Scopes, and the extension's REST path
+## Scopes, and the REST paths of the extension and of uploads
 
-- **`PersonalAccessToken.scope` (`mcp` | `extension`) is part of `resolve_token`'s WHERE clause**, not
-  a check after it. `resolve_token` stamps `last_used_at`, so a check afterwards would mark a token
+- **`PersonalAccessToken.scope` (`mcp` | `extension` | `upload`) is part of `resolve_token`'s WHERE
+  clause**, not a check after it. `resolve_token` stamps `last_used_at`, so a check afterwards would mark a token
   used on a surface it can't open. A wrong-scope token is simply not found. Scope is not a
   `TokenStatus`: it says where a token works, not whether it works.
 - **The column has no default, on the model or in the database.** Migration `add_token_scope`
   backfilled the pre-scope rows as `MCP` with a server default, then dropped it. `TokenCreateRequest`
   defaults to `mcp` only because that is all a client predating scopes could have meant.
-- **Only MCP-scope creation is gated on `mcp.enabled`** (404). Extension tokens are creatable with MCP
-  off, which is also why the token menu is no longer gated on `mcp_enabled`.
-- **A third scope needs two migration files.** `tokenscope` is a native Postgres enum, and `ALTER TYPE
-  … ADD VALUE` can't be used in the same transaction (`backend-domains.md` → Migrations).
+- **Only MCP-scope creation is gated on `mcp.enabled`** (404). Extension and upload tokens are
+  creatable with MCP off, which is also why the token menu is no longer gated on `mcp_enabled`.
+- **A new scope's enum value goes alone in its own migration**, as in `add_upload_token_scope`.
+  `tokenscope` is a native Postgres enum, and a value from `ALTER TYPE … ADD VALUE` can't be used in
+  the same transaction (`backend-domains.md` → Migrations). A migration that names the value is a
+  second file.
 - **The extension authenticates in route dependencies (`dependencies.py`), never in
   `OptionalAuthMiddleware`.**
   - `get_cookie_or_extension_caller` backs `POST /ytdl/` and `POST /subscriptions`, the only routes
@@ -82,6 +86,13 @@ authenticates MCP. User-facing setup is in `docs/CONFIGURATION.md` → *AI agent
     `GET /extension/tasks`, which the open popup polls every few seconds.
   - Adding either to another route widens what an extension token can do. The parametrized "opens
     nothing else" test in `test_extension_tokens.py` should grow with any route that adopts one.
+- **`get_upload_token` backs every route under `/uploads`, and nothing else.** An upload token sits in
+  a script on a user's computer, so a leaked one must not read, change or delete anything: no route
+  outside `/uploads` may adopt it. It is token-only, so no web page can make a signed-in browser
+  upload. `GET /uploads/ping` is a script's connection test. The "opens nothing else" test is in
+  `test_upload_tokens.py`.
+- **Both REST scopes share `_authenticate_token`**, which takes the scope, the two limiters and the
+  401's text. A rule added there holds for both.
 - **Overwrite is the one destructive thing an extension token can do, and only on a single
   download.** `POST /subscriptions` 403s `overwrite: true` from a token. On a subscription,
   overwrite makes every tick delete and re-download each video of the channel the user already has
@@ -97,6 +108,9 @@ authenticates MCP. User-facing setup is in `docs/CONFIGURATION.md` → *AI agent
   token, since each call can start a job. `EXTENSION_AUTH_FAIL_LIMITER` counts failures per address.
   A misconfigured agent therefore can't lock the extension out. All are in `ALL_LIMITERS`, which the
   conftest reset relies on.
+- **Uploads have their own limiters too.** `UPLOAD_TOKEN_LIMITER` allows 240 calls a minute per token
+  and `UPLOAD_AUTH_FAIL_LIMITER` counts failures per address, so a script looping on a revoked token
+  can't lock out the extension or MCP.
 - **Polling has its own budget, `EXTENSION_POLL_LIMITER`.** At the popup's 3 s cadence it would use
   half of `EXTENSION_TOKEN_LIMITER`, which is the submit allowance. The failure limiter is still
   shared per address, so a client that keeps polling with a refused token could lock out everyone

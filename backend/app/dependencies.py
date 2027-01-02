@@ -15,6 +15,8 @@ from rate_limit import (
     EXTENSION_AUTH_FAIL_LIMITER,
     EXTENSION_POLL_LIMITER,
     EXTENSION_TOKEN_LIMITER,
+    UPLOAD_AUTH_FAIL_LIMITER,
+    UPLOAD_TOKEN_LIMITER,
     SlidingWindowLimiter,
     client_key,
 )
@@ -67,21 +69,25 @@ def _too_many_requests(wait: float) -> HTTPException:
     )
 
 
-async def _authenticate_extension_token(
+async def _authenticate_token(
     request: Request,
     raw: str | None,
-    limiter: SlidingWindowLimiter = EXTENSION_TOKEN_LIMITER,
+    *,
+    scope: TokenScope,
+    limiter: SlidingWindowLimiter,
+    fail_limiter: SlidingWindowLimiter,
+    refusal: str,
 ) -> ResolvedToken:
     address = client_key(request)
-    if (wait := EXTENSION_AUTH_FAIL_LIMITER.peek(address)) is not None:
+    if (wait := fail_limiter.peek(address)) is not None:
         raise _too_many_requests(wait)
 
-    resolved = await token_repo.resolve_token(raw, TokenScope.EXTENSION) if raw else None
+    resolved = await token_repo.resolve_token(raw, scope) if raw else None
     if resolved is None:
-        EXTENSION_AUTH_FAIL_LIMITER.retry_after(address)
+        fail_limiter.retry_after(address)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='A valid browser-extension token is required.',
+            detail=refusal,
             headers={'WWW-Authenticate': token_repo.BEARER_CHALLENGE},
         )
 
@@ -97,6 +103,21 @@ async def _authenticate_extension_token(
     request.state.is_approved = user.is_approved
     request.state.must_change_password = user.must_change_password
     return resolved
+
+
+async def _authenticate_extension_token(
+    request: Request,
+    raw: str | None,
+    limiter: SlidingWindowLimiter = EXTENSION_TOKEN_LIMITER,
+) -> ResolvedToken:
+    return await _authenticate_token(
+        request,
+        raw,
+        scope=TokenScope.EXTENSION,
+        limiter=limiter,
+        fail_limiter=EXTENSION_AUTH_FAIL_LIMITER,
+        refusal='A valid browser-extension token is required.',
+    )
 
 
 async def get_extension_token(request: Request) -> ResolvedToken:
@@ -117,6 +138,22 @@ async def get_extension_poll_token(request: Request) -> ResolvedToken:
     """
     raw = token_repo.bearer_token(request.headers.get('authorization'))
     return await _authenticate_extension_token(request, raw, EXTENSION_POLL_LIMITER)
+
+
+async def get_upload_token(request: Request) -> ResolvedToken:
+    """The upload-scoped token this request carries, or raise 401/429.
+
+    Only the Authorization header counts, never the cookie, so no web page can make a
+    signed-in browser upload.
+    """
+    return await _authenticate_token(
+        request,
+        token_repo.bearer_token(request.headers.get('authorization')),
+        scope=TokenScope.UPLOAD,
+        limiter=UPLOAD_TOKEN_LIMITER,
+        fail_limiter=UPLOAD_AUTH_FAIL_LIMITER,
+        refusal='A valid upload token is required.',
+    )
 
 
 @dataclass(frozen=True)
