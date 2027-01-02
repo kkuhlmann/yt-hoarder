@@ -21,6 +21,7 @@ from models import MediaTag, Tag, TaskStatus
 from services import transcript as transcript_service
 from services.transcript import _aggregate_segments_into_blocks
 from tests.transcript_seed import StubEmbedder, seed_media, seed_user
+from upload_urls import upload_url
 
 BASE = 'http://nas:8000'
 
@@ -779,6 +780,30 @@ async def test_list_videos_lists_what_the_user_can_see_newest_first(server, libr
     # A deleted file can't play in the app, so only the source link is offered.
     assert result.structured_content['videos'][3]['app_url'] is None
     assert 'Videos 1-4 of 4, newest first:' in result.content[0].text
+
+
+async def test_list_videos_gives_no_source_link_for_an_upload(server, library):
+    session = db.get_sync_session()
+    try:
+        upload = seed_media(
+            session,
+            owner_id=library.owner,
+            url=upload_url(library.owner, 'a' * 64),
+            channel='Family',
+            title='Holiday',
+            released=datetime(2022, 1, 1, tzinfo=UTC),
+            blocks=['a spacecraft in the garden'],
+            grant_access_to=library.owner,
+        )
+    finally:
+        session.close()
+
+    result = await call(server, library.owner, 'list_videos')
+
+    links = {v['media_id']: v['source_url'] for v in result.structured_content['videos']}
+    assert links[upload] is None
+    assert links[library.nasa] == 'https://www.youtube.com/watch?v=nasa1'
+    assert 'upload:' not in result.content[0].text
 
 
 async def test_list_videos_oldest_first(server, library):

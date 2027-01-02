@@ -43,6 +43,7 @@ from services import in_place
 from services.embeddings import OnnxEmbedder
 from services.transcript import get_hybrid_search_results
 from services.uploads import stop_conversion
+from upload_urls import is_upload_url
 from utils import get_model
 from ytdlp.files import delete_thumbnail
 from ytdlp.urls import youtube_video_id
@@ -445,8 +446,10 @@ async def create_transcript(
         # to transcribe from. Requesting the URL again with Overwrite re-fetches them.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail='Transcript-only items are re-indexed by requesting the URL again '
-            'with Overwrite',
+            detail='The file of this upload was deleted. Send the file again to make a new '
+            'transcript.'
+            if is_upload_url(md.url)
+            else 'Transcript-only items are re-indexed by requesting the URL again with Overwrite',
         )
 
     if md.transcript_task_record_id:
@@ -687,6 +690,7 @@ async def delete_media_details(
       none is kept for streaming instead); `keep=STREAM` removes the file and the transcript
       and keeps it to watch through YouTube. When the item already is no more than that,
       nothing changes. `keep_transcripts=true` means `keep=TRANSCRIPT`.
+      An uploaded file cannot be streamed, so it stays as it is where it would be kept for that.
     - **Owner or admin** otherwise: Soft delete the actual record (file + transcripts + mark
       DELETED), first handing it to another user who has it when the owner deletes it
     - **Non-owner with direct access**: Remove only their SourceType.DIRECT MediaAccess row
@@ -770,6 +774,14 @@ async def delete_transcripts_for_media(
     if md.media_type == MediaType.STREAM:
         return await in_place.cancel_stream_indexing(md)
     if md.media_type == MediaType.TRANSCRIPT and md.status == TaskStatus.COMPLETE:
+        if is_upload_url(md.url):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    'message': 'The transcript is all that is left of this upload. '
+                    'Delete the item instead.'
+                },
+            )
         # A transcript-only item without its transcript is still a video to watch.
         survivor = await in_place.downgrade(md, MediaType.STREAM)
         return {

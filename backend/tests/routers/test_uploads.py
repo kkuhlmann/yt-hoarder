@@ -466,14 +466,15 @@ def test_a_transcript_only_upload_gets_its_file_back_and_keeps_its_transcript(
 
 
 @requires_ffmpeg
-def test_an_upload_downgraded_without_a_transcript_counts_as_deleted(owner, samples):
+def test_an_upload_without_a_transcript_stays_in_the_library_when_one_was_to_be_kept(
+    owner, samples
+):
     media_id = _stored(owner.put(samples['mp3']))['media_details_id']
     owner.delete(media_id, keep='TRANSCRIPT')
-    assert _row(media_id).media_type == MediaType.STREAM
+    assert _row(media_id).media_type == MediaType.AUDIO
 
-    _skipped(owner.put(samples['mp3']), 'deleted')
-
-    assert _stored(owner.put(samples['mp3'], again=True))['media_details_id'] == media_id
+    _skipped(owner.put(samples['mp3']), 'in_library')
+    assert owner.web.get(f'/media/{media_id}').content == samples['mp3'].read_bytes()
 
 
 @requires_ffmpeg

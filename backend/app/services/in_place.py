@@ -17,6 +17,7 @@ from repositories import media_details as md_repo
 from repositories import task_records as tr_repo
 from repositories import transcript_blocks as tb_repo
 from tasks.media import IN_PLACE_BUSY_MESSAGE, start_in_place_chain
+from upload_urls import is_upload_url
 
 ALREADY_INDEXED_MESSAGE = 'Already indexed: the transcript is in your Transcripts view'
 BEING_INDEXED_MESSAGE = 'Someone else is indexing this video; it replaces this entry when done'
@@ -131,10 +132,13 @@ BUSY_DOWNGRADE_MESSAGE = (
 
 async def downgrade_target(media: MediaDetails, keep: MediaType) -> MediaType | None:
     """The type `media` becomes when its owner deletes it keeping `keep`, or None when that
-    keeps all it is. Keeping the transcript of an item that has none keeps it for streaming."""
+    keeps all it is. Keeping the transcript of an item that has none keeps it for streaming,
+    except for an upload, which has nothing to stream."""
     target = keep
     if target == MediaType.TRANSCRIPT and not await tb_repo.has_transcript_blocks(media.id):
         target = MediaType.STREAM
+    if target == MediaType.STREAM and is_upload_url(media.url):
+        return None
     return target if target in _DOWNGRADES.get(media.media_type, ()) else None
 
 
