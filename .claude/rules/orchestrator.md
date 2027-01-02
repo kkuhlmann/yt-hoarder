@@ -102,7 +102,7 @@ Its four invariants — and the reason the task_id must never be a `JobSpec.task
 - **Duplicate detection** — partial unique indexes prevent concurrent downloads of the same URL/media_type
 - **Retries** — `RETRY` status + `next_retry_at` scanned by the retry scheduler; exponential backoff (downloads 300s–8h ×20), same task_id across attempts (`retry_count` = attempt number, drives cookies-on-retry)
 - **Startup recovery** — re-enqueues QUEUED work, resumes interrupted downloads (yt-dlp continues `.part` files) and re-runs the populate job behind a `RESOLVING` placeholder; `tasks.purge_on_startup: true` cancels pending work instead
-- **Cancellation** — queued jobs dequeue instantly; running downloads abort at the next yt-dlp progress tick via a cancel event; the transcription child is SIGTERM'd; clip and sprite ffmpeg get their process group killed; a `RESOLVING` row is cancelled cooperatively (status only — no job exists under its id yet)
+- **Cancellation** — queued jobs dequeue instantly; running downloads abort at the next yt-dlp progress tick via a cancel event; the transcription child is SIGTERM'd; clip, sprite and conversion ffmpeg get their process group killed; a `RESOLVING` row is cancelled cooperatively (status only — no job exists under its id yet)
 - **Prioritize** reorders the in-memory queue entry to the front, task_id unchanged
 - **Phase tracking** distinguishes VIDEO vs AUDIO download phases; rate limiting sleeps between downloads (cancel-event aware)
 - **Observability** — `GET /tasks/runtime` (admin) or `task tasks:runtime` shows lanes + queued/running jobs
@@ -250,7 +250,8 @@ populate jobs are `tracked=False`, so the persisted payload is the only record o
 
 `BaseStatusHooks` (status writes + SSE) · `DownloadHooks` (live-row re-resolution, NOT_READY-preserving
 success guard, downstream failure marking, cancel file cleanup) · `TranscriptHooks` / `ClipHooks` /
-`SpriteHooks` (cleanup of partial transcripts / clip files / truncated sprite sheets `on_cancel`).
+`SpriteHooks` (cleanup of partial transcripts / clip files / truncated sprite sheets `on_cancel`) ·
+`ConversionHooks` (see *Upload conversions*).
 
 ## Sprite generation
 
@@ -291,6 +292,30 @@ touching the sibling sprite row that `on_success` is about to dispatch, hence
 `sync_skip_downstream_transcripts` and the `task_types` filter. Both paths must write *something*:
 `ctx.skip_downstream` only suppresses the in-memory enqueue, so a path that writes nothing strands
 the transcript at `QUEUED` forever.
+
+## Upload conversions
+
+`CONVERSION_JOB` (`run_conversion_job`, `tasks/uploads.py`) turns an uploaded file into M4A or MP4, as a
+`MEDIA_CONVERSION` task. What it makes of the file is in `uploads.md`. It runs on the `ml` lane, since it
+takes as much CPU as Whisper and must not slow down downloads, at `DIRECT_DOWNLOAD_PRIORITY`.
+
+- **Task and item change together, in one transaction, and only while the task is QUEUED or
+  IN_PROGRESS** (`_lock_conversion`, `repositories/uploads.py`). `sync_finish_conversion` and
+  `sync_end_conversion` are the only two ways out, and whichever comes first wins: a late cancel can't
+  undo a finished item, and a cancelled job can't place its file. Never write a conversion's status with
+  `update_one`. The job itself writes COMPLETE, so `ConversionHooks.on_success` does nothing.
+- **Every end that is no success goes through `sync_end_conversion`**, which also deletes what was
+  staged: the hooks, `revoke_task`, `bulk_cancel_tasks`, `stop_conversion` (the item is deleted), startup
+  recovery with its purge, and the stranded sweep. The cancel paths need it because a job cancelled
+  while it waits runs no hook; the hook then deletes again what ffmpeg wrote until it was killed.
+- **A cancelled conversion gives up its slot when the file is sent again** (`_release_cancelled_slot`),
+  as a sprite row does, and stays visible in the Tasks tab until then.
+- **It is never retried**, by hand or by a policy, since its file is gone once it has ended.
+- **A restart starts it from the beginning**, or fails it if the staged file is gone. A shutdown
+  therefore must not delete the source: the job removes it only after COMPLETE.
+- **The progress comes from a file** (`-progress file:`) that `on_tick` reads, because
+  `run_ffmpeg_cancellable` hands out ffmpeg's output only at the end. The tick also stops the job when
+  its item is gone: removing a deleted item for good cancels nothing.
 
 ## The transcript-only chain
 
