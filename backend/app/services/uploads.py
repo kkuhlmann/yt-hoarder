@@ -8,27 +8,36 @@ import os
 import re
 import shutil
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from functools import partial
 
 import aiofiles
 from fastapi import HTTPException, status
 
 from config import settings
 from logger import logger
-from models import MediaType, TaskStatus
+from models import MediaDetails, MediaType, TaskRecord, TaskStatus, TaskType
+from orchestrator import OrchestratorNotRunningError, orch
+from orchestrator.recovery import build_conversion_spec
 from progress_publisher import publish_status_change
+from repositories import task_records as tr_repo
 from repositories import uploads as uploads_repo
 from repositories.task_records import DIRECT_DOWNLOAD_PRIORITY
-from repositories.uploads import KnownUpload, NewUpload, StoreResult
+from repositories.uploads import KnownUpload, NewUpload, StoreResult, UploadedItem
 from services.cleanup import delete_file
 from services.media_probe import MediaProbe, extension_if_kept, extract_thumbnail, probe_media
 from services.storage_quota import StorageAllowance, get_storage_allowance
 from tasks.sprites import sync_submit_sprites_job
 from upload_urls import upload_url
 from utils import sanitize_folder_name
-from ytdlp.files import delete_thumbnail, move_thumbnail, upload_staging_dir
+from ytdlp.files import (
+    conversion_source_path,
+    delete_thumbnail,
+    move_thumbnail,
+    upload_staging_dir,
+)
 from ytdlp.options import clean_outtmpl
 from ytdlp.urls import get_url_hash
 
@@ -36,11 +45,6 @@ UNTITLED = 'Untitled'
 EMPTY_MESSAGE = 'The uploaded file is empty.'
 DISK_FULL_MESSAGE = "The server's disk is full, so the file was not stored."
 NOT_MEDIA_MESSAGE = 'This is not an audio or video file.'
-NOT_YET_MESSAGE = (
-    "This format can't be stored yet. What can: MP3, AAC in M4A, FLAC, WAV (PCM), and MP4 "
-    'with H.264 or HEVC video and AAC sound.'
-)
-
 MAX_TITLE_LENGTH_IN_FILE_NAME = 200
 
 _FILE_ENDING = re.compile(r'\.[A-Za-z][A-Za-z0-9]{0,4}$|\.3g[p2]$')
@@ -113,7 +117,7 @@ async def _receive(
 
 
 async def store_upload(staged: StagedFile, request: UploadRequest) -> StoreResult:
-    """Put the staged file into the library, or say why it is skipped.
+    """Put the staged file into the library or in line for a conversion, or say why it is skipped.
 
     Raises HTTPException when it can't be stored.
     """
@@ -126,46 +130,124 @@ async def store_upload(staged: StagedFile, request: UploadRequest) -> StoreResul
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=NOT_MEDIA_MESSAGE
         )
-    extension = extension_if_kept(probe)
-    if extension is None:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=NOT_YET_MESSAGE
-        )
     (await get_storage_allowance(request.user_id)).check(staged.size)
 
-    return await asyncio.to_thread(_store, staged, request, probe, extension, known)
-
-
-def _store(
-    staged: StagedFile,
-    request: UploadRequest,
-    probe: MediaProbe,
-    extension: str,
-    known: KnownUpload | None,
-) -> StoreResult:
     title, channel = _title_and_channel(request, known)
-    base_path = _library_base_path(
-        probe.media_type, title, channel, upload_url(request.user_id, staged.sha256)
-    )
-    upload = NewUpload(
+    item = UploadedItem(
         user_id=request.user_id,
-        sha256=staged.sha256,
+        url=upload_url(request.user_id, staged.sha256),
         media_type=probe.media_type,
         title=title,
         channel=channel,
-        file_path=f'{base_path}.{extension}',
+    )
+    extension = extension_if_kept(probe)
+    if extension is None:
+        return await asyncio.to_thread(_queue_conversion, staged, item, request.again)
+    return await asyncio.to_thread(_store, staged, item, request.again, probe, extension)
+
+
+def _store(
+    staged: StagedFile, item: UploadedItem, again: bool, probe: MediaProbe, extension: str
+) -> StoreResult:
+    upload = NewUpload(
+        **vars(item),
+        file_path=_library_path(item, extension),
         file_size_bytes=staged.size,
         duration=probe.duration,
     )
+    store = partial(uploads_repo.sync_store_upload, again=again)
     with _full_disk_is_507():
-        result = _move_into_library(staged.path, probe, upload, base_path, request.again)
-
-    if result.replaced_thumbnail:
-        delete_thumbnail(result.replaced_thumbnail)
+        result = _move_into_library(staged.path, upload, store, original=staged.path, probe=probe)
     if result.task_id:
-        _announce(result)
-        _submit_sprites(result)
+        _welcome(result)
     return result
+
+
+def _queue_conversion(staged: StagedFile, item: UploadedItem, again: bool) -> StoreResult:
+    """Keep the file for a conversion job, which makes it an item later."""
+    source = None
+
+    def keep_source(task_id: str) -> None:
+        nonlocal source
+        source = conversion_source_path(task_id)
+        os.replace(staged.path, source)
+
+    try:
+        result = uploads_repo.sync_queue_conversion(
+            item, again=again, priority=DIRECT_DOWNLOAD_PRIORITY, keep_source=keep_source
+        )
+    except Exception:
+        if source:
+            _discard(source)
+        raise
+
+    if result.task is not None:
+        _submit_conversion(result.task)
+    return result
+
+
+def _submit_conversion(task: TaskRecord) -> None:
+    logger.info(f'User {task.user_id} uploaded a file to convert: task {task.task_id}')
+    publish_status_change(
+        task.task_id, task.status.value, task.status_message, user_id=task.user_id
+    )
+    try:
+        orch.submit_from_thread(build_conversion_spec(task))
+    except OrchestratorNotRunningError:
+        logger.warning('Orchestrator not running; conversion left queued for startup recovery')
+
+
+def store_converted(
+    task: TaskRecord, converted_path: str, *, original: str, probe: MediaProbe
+) -> StoreResult | None:
+    """Make the item of a conversion out of its finished file, as if that had been uploaded.
+
+    `probe` is that of the `original`, which has the picture. None if the conversion was
+    cancelled meanwhile; nothing is in the library then.
+    """
+    converted = probe_media(converted_path)
+    extension = extension_if_kept(converted) if converted else None
+    if extension is None:
+        msg = f'{converted_path} does not play everywhere: {converted}'
+        raise ValueError(msg)
+    item = UploadedItem(
+        user_id=task.user_id,
+        url=task.download_job_url,
+        media_type=task.media_type,
+        title=task.title,
+        channel=task.channel,
+    )
+    upload = NewUpload(
+        **vars(item),
+        file_path=_library_path(item, extension),
+        file_size_bytes=os.path.getsize(converted_path),
+        duration=converted.duration,
+    )
+    store = partial(uploads_repo.sync_finish_conversion, task.task_id)
+    result = _move_into_library(converted_path, upload, store, original=original, probe=probe)
+    if result is not None:
+        _welcome(result)
+    return result
+
+
+async def stop_conversion(media: MediaDetails) -> None:
+    """End the conversion of an item that is being deleted.
+
+    A conversion that came to nothing is unlinked too, or the upload would be reported as
+    failed or cancelled rather than deleted.
+    """
+    task_id = media.download_task_record_id
+    task = await tr_repo.get_task_by_id(task_id) if task_id else None
+    if task is None or task.task_type != TaskType.MEDIA_CONVERSION:
+        return
+    await orch.cancel(task.task_id)
+    await asyncio.to_thread(
+        uploads_repo.sync_end_conversion,
+        task.task_id,
+        TaskStatus.CANCELLED,
+        uploads_repo.CANCELLED_MESSAGE,
+    )
+    await asyncio.to_thread(uploads_repo.sync_unlink_unsuccessful_conversion, media.id)
 
 
 def _clean(text: str | None) -> str | None:
@@ -182,20 +264,27 @@ def _title_and_channel(request: UploadRequest, known: KnownUpload | None) -> tup
     return title or _clean(_FILE_ENDING.sub('', name)) or UNTITLED, channel
 
 
-def _library_base_path(media_type: MediaType, title: str, channel: str | None, url: str) -> str:
-    """Where a download of this channel and title would lie, without the file ending."""
+def _library_path(item: UploadedItem, extension: str) -> str:
+    """Where a download of this channel and title would lie."""
     storage = settings.storage
-    root = storage.video_path if media_type == MediaType.VIDEO else storage.audio_path
-    folder = os.path.join(root, sanitize_folder_name(channel) if channel else 'Unknown')
+    root = storage.video_path if item.media_type == MediaType.VIDEO else storage.audio_path
+    folder = os.path.join(root, sanitize_folder_name(item.channel) if item.channel else 'Unknown')
     outtmpl = clean_outtmpl(
-        title=title[:MAX_TITLE_LENGTH_IN_FILE_NAME], save_path=folder, url_hash=get_url_hash(url)
+        title=item.title[:MAX_TITLE_LENGTH_IN_FILE_NAME],
+        save_path=folder,
+        url_hash=get_url_hash(item.url),
     )
-    return outtmpl.removesuffix(_OUTTMPL_ENDING)
+    return f'{outtmpl.removesuffix(_OUTTMPL_ENDING)}.{extension}'
 
 
 def _move_into_library(
-    staged_path: str, probe: MediaProbe, upload: NewUpload, base_path: str, again: bool
-) -> StoreResult:
+    staged_path: str,
+    upload: NewUpload,
+    store: Callable[..., StoreResult | None],
+    *,
+    original: str,
+    probe: MediaProbe,
+) -> StoreResult | None:
     """Copy beside the destination first: the folders can be different mounts, and the row's
     transaction must only wait for a rename."""
     folder = os.path.dirname(upload.file_path)
@@ -207,13 +296,14 @@ def _move_into_library(
         nonlocal placed
         os.replace(arriving, upload.file_path)
         placed = True
-        return move_thumbnail(thumbnail, f'{base_path}.thumb.jpg') if thumbnail else None
+        sidecar = f'{os.path.splitext(upload.file_path)[0]}.thumb.jpg'
+        return move_thumbnail(thumbnail, sidecar) if thumbnail else None
 
     try:
-        thumbnail = extract_thumbnail(staged_path, probe, staged_thumbnail)
+        thumbnail = extract_thumbnail(original, probe, staged_thumbnail)
         os.makedirs(folder, exist_ok=True)
         shutil.move(staged_path, arriving, copy_function=shutil.copyfile)
-        return uploads_repo.sync_store_upload(upload, again=again, place_file=place_file)
+        return store(upload, place_file=place_file)
     except Exception:
         if placed:
             delete_file(upload.file_path, cleanup_sidecars=True)
@@ -221,6 +311,13 @@ def _move_into_library(
     finally:
         _discard(arriving)
         _discard(staged_thumbnail)
+
+
+def _welcome(result: StoreResult) -> None:
+    if result.replaced_thumbnail:
+        delete_thumbnail(result.replaced_thumbnail)
+    _announce(result)
+    _submit_sprites(result)
 
 
 def _announce(result: StoreResult) -> None:

@@ -43,7 +43,7 @@ _MEDIA_FORMATS = (
     'w64',
     'wv',
 )
-_ONLY_THIS_FILE = (
+ONLY_THIS_FILE = (
     '-protocol_whitelist',
     'file',
     '-format_whitelist',
@@ -55,6 +55,10 @@ _PICTURE_BRANDS = frozenset(
 )
 _QUICKTIME_BRAND = 'qt'
 
+_PLAYABLE_VIDEO = frozenset({'h264', 'hevc'})
+_PLAYABLE_AUDIO = frozenset({'aac'})
+_EIGHT_BIT_420 = frozenset({'yuv420p', 'yuvj420p'})
+
 
 @dataclass(frozen=True)
 class MediaProbe:
@@ -64,6 +68,7 @@ class MediaProbe:
     audio: tuple[str, ...]
     video: tuple[str, ...]
     cover: int | None
+    pixel_format: str | None = None
 
     @property
     def media_type(self) -> MediaType:
@@ -73,6 +78,14 @@ class MediaProbe:
     def is_mp4(self) -> bool:
         return 'mp4' in self.formats and self.brand not in ('', _QUICKTIME_BRAND)
 
+    @property
+    def main_video_fits_mp4(self) -> bool:
+        return self.video[0] in _PLAYABLE_VIDEO and self.pixel_format in _EIGHT_BIT_420
+
+    @property
+    def main_audio_fits_mp4(self) -> bool:
+        return self.audio[0] in _PLAYABLE_AUDIO
+
 
 def probe_media(path: str) -> MediaProbe | None:
     """Look into the file, whatever its name; None if it is no audio or video."""
@@ -81,10 +94,10 @@ def probe_media(path: str) -> MediaProbe | None:
             'ffprobe',
             '-v',
             'error',
-            *_ONLY_THIS_FILE,
+            *ONLY_THIS_FILE,
             '-show_entries',
             'format=format_name,duration:format_tags=major_brand'
-            ':stream=index,codec_type,codec_name:stream_disposition=attached_pic',
+            ':stream=index,codec_type,codec_name,pix_fmt:stream_disposition=attached_pic',
             '-of',
             'json',
             f'file:{path}',
@@ -105,13 +118,15 @@ def probe_media(path: str) -> MediaProbe | None:
 
     streams = found.get('streams', [])
     pictures = [s for s in streams if s.get('disposition', {}).get('attached_pic')]
+    moving = [s for s in streams if s.get('codec_type') == 'video' and s not in pictures]
     probe = MediaProbe(
         formats=frozenset(container.get('format_name', '').split(',')),
         brand=brand,
         duration=_duration(container.get('duration')),
         audio=_codecs(streams, 'audio'),
-        video=_codecs([s for s in streams if s not in pictures], 'video'),
+        video=_codecs(moving, 'video'),
         cover=pictures[0]['index'] if pictures else None,
+        pixel_format=moving[0].get('pix_fmt') if moving else None,
     )
     return probe if probe.audio or probe.video else None
 
@@ -129,16 +144,16 @@ def _duration(value: str | None) -> float | None:
 
 
 def extension_if_kept(probe: MediaProbe) -> str | None:
-    """The file ending under which the file is stored as it is, or None if it can't be.
+    """The file ending under which the file is stored as it is, or None if it has to be converted.
 
     What plays in every browser without a conversion: MP3, AAC in M4A, FLAC, WAV (PCM), and
     MP4 with H.264 or HEVC video and AAC or no sound.
     """
     audio, video = set(probe.audio), set(probe.video)
     if video:
-        plays = probe.is_mp4 and video <= {'h264', 'hevc'} and audio <= {'aac'}
+        plays = probe.is_mp4 and video <= _PLAYABLE_VIDEO and audio <= _PLAYABLE_AUDIO
         return 'mp4' if plays else None
-    if probe.is_mp4 and audio == {'aac'}:
+    if probe.is_mp4 and audio == _PLAYABLE_AUDIO:
         return 'm4a'
     if 'mp3' in probe.formats and audio == {'mp3'}:
         return 'mp3'
@@ -175,7 +190,7 @@ def extract_thumbnail(path: str, probe: MediaProbe, dest: str) -> str | None:
                 '-v',
                 'error',
                 '-y',
-                *_ONLY_THIS_FILE,
+                *ONLY_THIS_FILE,
                 *seek,
                 '-i',
                 f'file:{path}',

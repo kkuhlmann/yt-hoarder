@@ -131,10 +131,12 @@ def cleanup_orphaned_transcript_staging(age_hours: int, in_flight_hashes: set[st
     return deleted
 
 
-def cleanup_orphaned_upload_staging(age_hours: int) -> int:
+def cleanup_orphaned_upload_staging(age_hours: int, needed_task_ids: set[str]) -> int:
     """Delete staged uploads that a crash left behind.
 
-    The age is that of the last write, so a file that is still coming in is never old.
+    The age is that of the last write, so a file that is still coming in is never old. One
+    that waits for its conversion can be, so a file named after one of `needed_task_ids` is
+    kept regardless.
     """
     staging_dir = Path(upload_staging_dir())
     if not staging_dir.is_dir():
@@ -143,6 +145,8 @@ def cleanup_orphaned_upload_staging(age_hours: int) -> int:
     cutoff = time.time() - age_hours * 3600
     deleted = 0
     for item in staging_dir.iterdir():
+        if item.name.split('.', 1)[0] in needed_task_ids:
+            continue
         try:
             if item.is_file() and item.stat().st_mtime < cutoff:
                 item.unlink()

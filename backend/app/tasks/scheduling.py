@@ -9,6 +9,7 @@ from progress_publisher import publish_status_change
 from repositories import media_details as md_repo
 from repositories import settings as settings_repo
 from repositories import task_records as tr_repo
+from repositories import uploads as uploads_repo
 from repositories.task_records import DIRECT_DOWNLOAD_PRIORITY
 from services.cleanup import (
     cleanup_incomplete_downloads,
@@ -28,7 +29,7 @@ def cleanup_temp_files_impl() -> dict:
     - Transcript chunk directories and audio transcript files older than configured hours
     - Incomplete download files (*.part, *.ytdl) older than 1 hour
     - Transcript-only staging files older than configured hours that no item still needs
-    - Staged uploads not written to for longer than configured hours
+    - Staged uploads not written to for longer than configured hours that no conversion needs
     - Kept thumbnails older than configured hours that no media row points at
     """
     logger.info('Running periodic cleanup of temporary files...')
@@ -39,7 +40,8 @@ def cleanup_temp_files_impl() -> dict:
     partial_deleted = cleanup_incomplete_downloads(age_hours=1)
     in_flight = {get_url_hash(url) for url in md_repo.sync_get_in_flight_transcript_only_urls()}
     staging_deleted = cleanup_orphaned_transcript_staging(age_hours, in_flight)
-    uploads_deleted = cleanup_orphaned_upload_staging(age_hours)
+    converting = uploads_repo.sync_get_running_conversion_ids()
+    uploads_deleted = cleanup_orphaned_upload_staging(age_hours, converting)
     referenced = md_repo.sync_get_thumbnail_paths_under(kept_thumbnails_dir())
     thumbnails_deleted = cleanup_orphaned_thumbnails(age_hours, referenced)
 

@@ -1,5 +1,6 @@
 # --- Bulk operations ---
 
+import asyncio
 
 from sqlalchemy import case, select, update
 
@@ -7,6 +8,7 @@ from database import db
 from logger import logger
 from models import MediaType, TaskRecord, TaskStatus, TaskType, utc_now
 from repositories import media_details as md_repo
+from repositories import uploads as uploads_repo
 from ytdlp.files import delete_transcript_staging
 
 from ..errors import InvalidStateError, NotFoundError
@@ -26,7 +28,10 @@ async def bulk_cancel_tasks(task_ids: list[str]) -> dict:
     async with db.get_async_session() as session:
         stmt = (
             update(TaskRecord)
-            .where(TaskRecord.task_id.in_(task_ids))
+            .where(
+                TaskRecord.task_id.in_(task_ids),
+                TaskRecord.task_type != TaskType.MEDIA_CONVERSION,
+            )
             .values(
                 status=TaskStatus.CANCELLED,
                 status_message='Cancelled by user (bulk)',
@@ -64,8 +69,27 @@ async def bulk_cancel_tasks(task_ids: list[str]) -> dict:
             .scalars()
             .all()
         )
+        conversions = (
+            (
+                await session.execute(
+                    select(TaskRecord.task_id).where(
+                        TaskRecord.task_id.in_(task_ids),
+                        TaskRecord.task_type == TaskType.MEDIA_CONVERSION,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
         await session.commit()
 
+    for task_id in conversions:
+        cancelled_count += await asyncio.to_thread(
+            uploads_repo.sync_end_conversion,
+            task_id,
+            TaskStatus.CANCELLED,
+            uploads_repo.CANCELLED_MESSAGE,
+        )
     for url, media_type in downloads:
         await md_repo.mark_download_cancelled(url, media_type)
     for url in transcript_only_urls:
