@@ -39,4 +39,16 @@ describe("MediaCard", () => {
 
     expect(container.querySelector("img")?.getAttribute("src")).toContain("/media/7/thumbnail")
   })
+
+  it("marks an upload that still needs details", () => {
+    render(<MediaCard row={row({ needs_details: true })} index={0} actions={null} />)
+
+    expect(screen.getByTitle("Uploaded without a channel").textContent).toBe("needs details")
+  })
+
+  it.each([false, undefined])("leaves the mark off when needs_details is %s", (needs) => {
+    render(<MediaCard row={row({ needs_details: needs })} index={0} actions={null} />)
+
+    expect(screen.queryByText("needs details")).toBeNull()
+  })
 })

@@ -26,6 +26,7 @@ import type { MediaDialogs } from "./MediaActionDialogs"
 import type { Download } from "@/app/types/DownloadsOptions"
 import { TRANSCRIPTS_SCOPE, isNoFileType } from "@/app/lib/mediaScope"
 import { upgradeTargets } from "@/app/lib/mediaUpgrade"
+import { isWebUrl } from "@/app/lib/webUrl"
 
 type CurrentUser = { id?: number; is_admin?: boolean } | null | undefined
 
@@ -117,13 +118,14 @@ export function TranscriptStatus({
   }
 
   if (status === "COMPLETE") {
-    if (isOwnerOrAdmin) {
+    const deletesForStreaming = row.media_type === "TRANSCRIPT"
+    if (isOwnerOrAdmin && !(deletesForStreaming && !isWebUrl(row.url))) {
       return (
         <button
           onClick={cancel}
           className="group/trans p-1 rounded hover:bg-status-warning/20 transition-colors inline-flex"
           title={
-            row.media_type === "TRANSCRIPT"
+            deletesForStreaming
               ? "Delete transcript (keeps it for streaming)"
               : "Delete transcript"
           }
@@ -210,6 +212,8 @@ const canManage = (row: Download, user: CurrentUser) =>
   row.owner_id === user?.id || !!user?.is_admin
 
 const OWNER_ONLY_SHARING = "Only the owner can manage sharing"
+const NO_WEB_PAGE = "Uploaded file, no web page"
+const noWebPage = (row: Download) => !isWebUrl(row.url)
 
 const tagsAction = (dialogs: MediaDialogs): ActionDescriptor<Download> => ({
   key: "tags",
@@ -262,6 +266,8 @@ function transcriptsViewActions(
       key: "source",
       title: "Open source",
       icon: ArrowTopRightOnSquareIcon,
+      unavailable: noWebPage,
+      unavailableTitle: NO_WEB_PAGE,
       onClick: (row) => {
         if (row.url) window.open(row.url, "_blank", "noopener,noreferrer")
       },
@@ -296,8 +302,8 @@ const upgradeAction = (user: CurrentUser, actions: MediaActions): ActionDescript
   key: "upgrade",
   title: "Download",
   headerIcon: ArrowUpCircleIcon,
-  unavailable: (row) => upgradeTargets(row.media_type).length === 0,
-  unavailableTitle: "Already downloaded",
+  unavailable: (row) => noWebPage(row) || upgradeTargets(row.media_type).length === 0,
+  unavailableTitle: (row) => (noWebPage(row) ? NO_WEB_PAGE : "Already downloaded"),
   render: (row) => <UpgradeStatus row={row} canManage={canManage(row, user)} actions={actions} />,
 })
 

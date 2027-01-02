@@ -25,7 +25,7 @@ export function BulkActionsBar({
 }: BulkActionsBarProps) {
   const totalCount = selectedTasks.length
   const cancellableCount = selectedTasks.filter((t) => canCancel(t.status)).length
-  const retryableCount = selectedTasks.filter((t) => isRetryable(t.status)).length
+  const retryableCount = selectedTasks.filter((t) => isRetryable(t)).length
 
   const buttons: BulkBarButton[] = [
     {

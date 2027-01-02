@@ -81,7 +81,7 @@ A file that is skipped gets no transcript. You can also start a transcript later
 ## What happens to a file
 
 **Title and channel** can be left out. Without a title, the file name without its ending becomes the
-title.
+title. An upload without a channel is marked **needs details** in the app.
 
 **Files that play in every browser are stored as they are:** MP3, AAC in M4A, FLAC, WAV (PCM), and
 MP4 with H.264 or HEVC video and AAC sound or none.

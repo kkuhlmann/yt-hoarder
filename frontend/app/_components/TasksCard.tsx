@@ -116,7 +116,7 @@ export function TasksCard({ fetchTasks, fetchStats }: TasksCardProps) {
     selectAll,
   } = useBulkSelection(tableRows, taskId)
 
-  const bulkRetryableTasks = selectedTasks.filter((t) => isRetryable(t.status))
+  const bulkRetryableTasks = selectedTasks.filter((t) => isRetryable(t))
   const bulkRetryableCount = bulkRetryableTasks.length
   const bulkHasDownstream = bulkRetryableTasks.some((t) => t.has_downstream_tasks)
   const bulkHasDownloadTasks = bulkRetryableTasks.some((t) => t.task_type === "DOWNLOAD")
@@ -319,7 +319,7 @@ export function TasksCard({ fetchTasks, fetchStats }: TasksCardProps) {
   }
 
   const handleBulkRetry = async (retryDownstream: boolean, overwrite: boolean) => {
-    const retryableTasks = selectedTasks.filter((t) => isRetryable(t.status))
+    const retryableTasks = selectedTasks.filter((t) => isRetryable(t))
 
     if (retryableTasks.length === 0) {
       toast.error("No retryable tasks selected")

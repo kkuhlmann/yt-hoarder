@@ -38,6 +38,22 @@ const posted = async () => {
   return post.mock.calls[0][1]
 }
 
+describe("an uploaded item", () => {
+  const item = { url: "upload:3:9f2c", media_type: "TRANSCRIPT" }
+
+  it("has no Download button in its page header", () => {
+    const { container } = render(<UpgradeMediaPageButton item={item} />)
+
+    expect(container.innerHTML).toBe("")
+  })
+
+  it("has no Download row action", () => {
+    const { container } = render(<UpgradeMediaButton row={item} />)
+
+    expect(container.innerHTML).toBe("")
+  })
+})
+
 describe("UpgradeMediaPageButton", () => {
   const open = () => fireEvent.click(screen.getByRole("button", { name: "Download" }))
 

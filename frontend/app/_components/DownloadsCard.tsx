@@ -55,6 +55,7 @@ import { offlineTags } from "@/app/lib/offlineLibrary"
 import type { DeepLink } from "@/app/lib/deepLink"
 import { useDeepLinkPlayback, type DeepLinkMedia } from "@/app/_hooks/useDeepLinkPlayback"
 import { saveRating } from "@/app/_hooks/useMediaActions"
+import { isWebUrl } from "@/app/lib/webUrl"
 
 // Stable identity so an empty selection doesn't re-render the table every pass.
 const NO_SELECTION: Set<number> = new Set()
@@ -917,7 +918,7 @@ export function DownloadsCard({
       return
     }
     if (status === "DELETED") {
-      if (row.url) window.open(row.url, "_blank", "noopener,noreferrer")
+      if (isWebUrl(row.url)) window.open(row.url, "_blank", "noopener,noreferrer")
       return
     }
     if (status === "SKIPPED") {

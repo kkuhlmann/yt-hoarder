@@ -28,6 +28,7 @@ const row = (overrides: Partial<Download>): Download =>
     title: "A Talk",
     channel: "Lectures",
     media_type: "VIDEO",
+    url: "https://www.youtube.com/watch?v=abc",
     status: "COMPLETE",
     owner_id: 1,
     transcript_block_count: 4,

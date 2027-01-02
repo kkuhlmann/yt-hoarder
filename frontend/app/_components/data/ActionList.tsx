@@ -24,7 +24,7 @@ export type ActionDescriptor<T> = {
    */
   unavailable?: (row: T) => boolean
   /** Tooltip on the grayed table cell — say why the action doesn't apply. */
-  unavailableTitle?: string
+  unavailableTitle?: string | ((row: T) => string)
   disabled?: (row: T) => boolean
   /** Tooltip shown instead of `title` while disabled — say *why* it's disabled. */
   disabledTitle?: string | ((row: T) => string)

@@ -8,6 +8,7 @@ import {
   ArrowTopRightOnSquareIcon,
 } from "@heroicons/react/24/outline"
 import { copyToClipboard } from "@/app/lib/clipboard"
+import { isWebUrl } from "@/app/lib/webUrl"
 
 type TaskErrorDetailsProps = {
   url: string | null
@@ -17,7 +18,7 @@ type TaskErrorDetailsProps = {
 }
 
 /**
- * Shared block showing a task's download URL (clickable + copyable) and its full
+ * Shared block showing a task's download URL (copyable, clickable if it is a web address) and its full
  * status/error message (scrollable + copyable). Rendered inside the task action
  * dialogs so failures can be diagnosed without hovering the truncated table cell.
  */
@@ -41,15 +42,19 @@ export function TaskErrorDetails({ url, message, label = "Error" }: TaskErrorDet
       {url && (
         <div className="flex items-start gap-2 min-w-0">
           <span className="text-text-muted font-mono shrink-0">URL:</span>
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={url}
-            className="text-matrix hover:underline wrap-anywhere min-w-0 flex-1"
-          >
-            {url}
-          </a>
+          {isWebUrl(url) ? (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={url}
+              className="text-matrix hover:underline wrap-anywhere min-w-0 flex-1"
+            >
+              {url}
+            </a>
+          ) : (
+            <span className="text-text-secondary wrap-anywhere min-w-0 flex-1">{url}</span>
+          )}
           <button
             type="button"
             onClick={() => handleCopy(url, "url", "URL copied")}
@@ -62,15 +67,17 @@ export function TaskErrorDetails({ url, message, label = "Error" }: TaskErrorDet
               <ClipboardIcon className="h-4 w-4" />
             )}
           </button>
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Open in new tab"
-            className="text-text-muted hover:text-text-primary transition-colors shrink-0"
-          >
-            <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-          </a>
+          {isWebUrl(url) && (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open in new tab"
+              className="text-text-muted hover:text-text-primary transition-colors shrink-0"
+            >
+              <ArrowTopRightOnSquareIcon className="h-4 w-4" />
+            </a>
+          )}
         </div>
       )}
 

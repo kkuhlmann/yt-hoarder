@@ -62,6 +62,14 @@ export function MediaCard<T extends Download>({
             <span className="px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-white leading-none">
               {typeLabel}
             </span>
+            {row.needs_details && (
+              <span
+                className="px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-status-warning leading-none"
+                title="Uploaded without a channel"
+              >
+                needs details
+              </span>
+            )}
           </span>
           {row.duration != null && (
             <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[11px] font-mono text-white leading-none">

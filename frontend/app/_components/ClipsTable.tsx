@@ -20,6 +20,7 @@ import { Clip, SortDirection } from "@/app/types/ClipsOptions"
 import { useMediaPlayer } from "@/app/context/MediaPlayerContext"
 import { apiUrl } from "@/app/lib/api"
 import { sourceUrlAt } from "@/app/_components/transcript/transcript"
+import { isWebUrl } from "@/app/lib/webUrl"
 
 /** Sort fields offered on mobile, where column headers aren't available. */
 const CLIP_SORT_OPTIONS = [{ key: "created_at", label: "Created" }]
@@ -89,6 +90,7 @@ export function ClipsTable({
     // A source with no file to play (cut from YouTube, or deleted since) opens where it came from.
     if (clip.source_playable === false) {
       if (clip.source_url) {
+        if (!isWebUrl(clip.source_url)) return
         window.open(sourceUrlAt(clip.source_url, clip.start_time), "_blank", "noopener,noreferrer")
       } else {
         toast.error("The source of this clip can't be played")

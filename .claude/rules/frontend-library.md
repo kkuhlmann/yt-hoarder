@@ -77,7 +77,10 @@ Tables, cards, scopes and the actions on a row. The media page itself is `fronte
   first, to the owner or an admin only: the transcript (when the item has one) or the item for
   streaming, which downgrade it in place for everyone who has it, or a plain delete. A stream-only
   item, or anyone else's, gets a plain confirm; theirs only lets go of their access. The bulk bar
-  offers the same for its selection.
+  offers the same for its selection. An upload can't be kept for streaming, so it has at most the
+  transcript choice, and uploads mixed with other items leave the choices to those.
+- **A link needs a web address** (`lib/webUrl.ts`). An upload's `url` is made up, so whatever opens,
+  links or downloads from a `url` asks `isWebUrl` first, not whether the item is an upload.
 - **An action that opens its own popover marks its trigger *and* content
   `data-action-menu-keep-open`, and closes the menu with `useCloseActionMenu`.** On touch devices the
   row's actions sit inside `ActionMenu`, which closes on any tap inside it, and React events reach it

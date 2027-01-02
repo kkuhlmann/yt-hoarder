@@ -27,7 +27,14 @@ vi.mock("@/app/_components/AddToPlaylistDialog", () => ({ AddToPlaylistDialog: (
 const { MediaBulkActions } = await import("./MediaBulkActions")
 
 const row = (id: number, media_type: string, status: string): Download =>
-  ({ media_details_id: id, media_type, status, owner_id: 1, title: `item ${id}` }) as Download
+  ({
+    media_details_id: id,
+    media_type,
+    status,
+    owner_id: 1,
+    title: `item ${id}`,
+    url: `https://example.com/${id}`,
+  }) as Download
 
 const LIBRARY = row(1, "VIDEO", "COMPLETE")
 const TRANSCRIPT_ONLY = row(2, "TRANSCRIPT", "COMPLETE")

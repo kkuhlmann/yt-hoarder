@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto"
 
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { cleanup, render, screen } from "@testing-library/react"
 
 import { buildMediaActions, type BuildMediaActionsArgs } from "./actions"
 import type { MediaActions } from "@/app/_hooks/useMediaActions"
 import type { MediaDialogs } from "./MediaActionDialogs"
+
+afterEach(cleanup)
 
 // Never invoked: the tests read descriptor keys, not behaviour.
 const args: BuildMediaActionsArgs = {
@@ -54,6 +57,7 @@ describe("buildMediaActions", () => {
       status: "COMPLETE",
       owner_id: 1,
       youtube_id: "abc",
+      url: "https://www.youtube.com/watch?v=abc",
     }
 
     expect(visibleFor(row)).toEqual(shown)
@@ -126,6 +130,48 @@ describe("buildMediaActions", () => {
     for (const status of ["COMPLETE", "TRANSCRIPTS"]) {
       const share = buildMediaActions({ ...args, status, user }).find((a) => a.key === "share")!
       expect(share.disabled!(row)).toBe(grayed)
+    }
+  })
+
+  const upload = {
+    media_details_id: 1,
+    status: "COMPLETE",
+    owner_id: 1,
+    youtube_id: null,
+    url: "upload:3:9f2c",
+  }
+
+  it.each(["VIDEO", "TRANSCRIPT"])("offers no Download of an uploaded %s item", (mediaType) => {
+    const row = { ...upload, media_type: mediaType }
+
+    expect(visibleFor(row)).not.toContain("upgrade")
+    const action = buildMediaActions(args).find((a) => a.key === "upgrade")!
+    const title = action.unavailableTitle as (row: never) => string
+    expect(title(row as never)).toBe("Uploaded file, no web page")
+  })
+
+  it("offers no source of an uploaded item in the Transcripts view", () => {
+    const row = { ...upload, media_type: "TRANSCRIPT" }
+
+    expect(visibleFor(row, { status: "TRANSCRIPTS" })).not.toContain("source")
+    expect(
+      visibleFor({ ...row, url: "https://example.com/a" }, { status: "TRANSCRIPTS" })
+    ).toContain("source")
+  })
+
+  it.each([
+    ["upload:3:9f2c", null],
+    ["https://example.com/a", "Delete transcript (keeps it for streaming)"],
+  ])("offers to delete a transcript-only item's transcript by its address %s", (url, title) => {
+    const row = { ...upload, media_type: "TRANSCRIPT", url }
+    const action = buildMediaActions(args).find((a) => a.key === "transcript")!
+
+    render(<>{action.render!(row as never)}</>)
+
+    if (title) expect(screen.getByRole("button").title).toBe(title)
+    else {
+      expect(screen.queryByRole("button")).toBeNull()
+      expect(screen.getByTitle("Complete")).toBeTruthy()
     }
   })
 

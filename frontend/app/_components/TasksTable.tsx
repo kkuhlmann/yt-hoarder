@@ -356,7 +356,7 @@ export function TasksTable({
     } else if (canCancel(task.status)) {
       setFocusTask(task)
       setShowCancelConfirmation(true)
-    } else if (isRetryable(task.status)) {
+    } else if (isRetryable(task)) {
       setFocusTask(task)
       setRetryDownstream(true)
       setOverwrite(isPreviouslyDeletedFailure(task))

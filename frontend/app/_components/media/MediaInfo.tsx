@@ -2,6 +2,7 @@
 
 import { CalendarIcon, EyeIcon } from "@heroicons/react/20/solid"
 import { StarRating } from "@/app/_components/StarRating"
+import { isWebUrl } from "@/app/lib/webUrl"
 import { formatDate } from "@/app/utils"
 
 /**
@@ -40,7 +41,7 @@ export function MediaInfo({
           <StarRating rating={rating} onRate={onRate} />
         </div>
       )}
-      {url && (
+      {url && isWebUrl(url) && (
         <a
           href={url}
           target="_blank"

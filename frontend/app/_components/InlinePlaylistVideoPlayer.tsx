@@ -20,6 +20,7 @@ import { useElementDuration } from "@/app/_hooks/useElementDuration"
 import { useMediaTranscript } from "@/app/_hooks/useMediaTranscript"
 import { seekMediaElement } from "@/app/_hooks/useMediaElementTime"
 import { MediaPage } from "@/app/_components/media/MediaPage"
+import { isWebUrl } from "@/app/lib/webUrl"
 
 type InlinePlaylistVideoPlayerProps = {
   onReturn: () => void
@@ -192,7 +193,7 @@ export function InlinePlaylistVideoPlayer({
             />
           </div>
         )}
-        {mediaPlayer.url && (
+        {mediaPlayer.url && isWebUrl(mediaPlayer.url) && (
           <a
             href={mediaPlayer.url}
             target="_blank"

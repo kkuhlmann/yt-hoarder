@@ -44,13 +44,20 @@ describe("canCancel", () => {
 })
 
 describe("isRetryable", () => {
-  it("allows a retryable status", () => {
-    expect(isRetryable("FAILED")).toBe(true)
+  it.each(["FAILED", "CANCELLED"])("allows a %s task", (status) => {
+    expect(isRetryable({ status, task_type: "DOWNLOAD" })).toBe(true)
   })
 
   it("rejects a non-retryable status", () => {
-    expect(isRetryable("QUEUED")).toBe(false)
+    expect(isRetryable({ status: "QUEUED", task_type: "DOWNLOAD" })).toBe(false)
   })
+
+  it.each(["FAILED", "CANCELLED"])(
+    "rejects a %s conversion, whose uploaded file is gone",
+    (status) => {
+      expect(isRetryable({ status, task_type: "MEDIA_CONVERSION" })).toBe(false)
+    }
+  )
 })
 
 describe("retryAttemptsLabel", () => {

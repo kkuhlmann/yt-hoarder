@@ -20,8 +20,9 @@ export const RETRYABLE_TASK_STATUSES = ["FAILED", "CANCELLED"] as const
 export const canCancel = (status: string) =>
   (CANCELLABLE_TASK_STATUSES as readonly string[]).includes(status)
 
-export const isRetryable = (status: string) =>
-  (RETRYABLE_TASK_STATUSES as readonly string[]).includes(status)
+export const isRetryable = (task: { status: string; task_type: string }) =>
+  task.task_type !== "MEDIA_CONVERSION" &&
+  (RETRYABLE_TASK_STATUSES as readonly string[]).includes(task.status)
 
 /** "3 of 20", or just "3" for a task type with no attempt ceiling. */
 export const retryAttemptsLabel = (task: TaskRecord) =>

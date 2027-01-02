@@ -19,6 +19,7 @@ import { saveRating } from "@/app/_hooks/useMediaActions"
 import { useMediaTranscript } from "@/app/_hooks/useMediaTranscript"
 import { useMediaPlayer } from "@/app/context/MediaPlayerContext"
 import { useOffline } from "@/app/context/OfflineContext"
+import { isWebUrl } from "@/app/lib/webUrl"
 
 /**
  * The page for an item with no file to play: a transcript-only or stream-only item, or
@@ -72,7 +73,9 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
   const seek = (seconds: number) => {
     setReportedTime(seconds)
     if (doc && !doc.youtube_id) {
-      window.open(sourceUrlAt(doc.media.url, seconds), "_blank", "noopener,noreferrer")
+      if (isWebUrl(doc.media.url)) {
+        window.open(sourceUrlAt(doc.media.url, seconds), "_blank", "noopener,noreferrer")
+      }
       return
     }
     seekRef.current?.(seconds)
@@ -169,9 +172,11 @@ function EmbedPageBody({ target, onReturn }: { target: TranscriptTarget; onRetur
             />
           ) : (
             <p className="text-sm text-text-muted">
-              {streamOnly
-                ? "This source can't be played here. Open it at its source below."
-                : "This source can't be played here. Pick a passage to open it there."}
+              {!isWebUrl(doc.media.url)
+                ? "The file of this upload was deleted. Only the transcript is kept."
+                : streamOnly
+                  ? "This source can't be played here. Open it at its source below."
+                  : "This source can't be played here. Pick a passage to open it there."}
             </p>
           )}
           {offerStartOver && (

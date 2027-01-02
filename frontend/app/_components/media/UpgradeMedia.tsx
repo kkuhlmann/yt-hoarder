@@ -19,6 +19,7 @@ import {
   QUALITY_SELECT_CLASS,
 } from "@/app/_components/downloadOptions"
 import { UPGRADE_LABELS, type UpgradeTarget, upgradeTargets } from "@/app/lib/mediaUpgrade"
+import { isWebUrl } from "@/app/lib/webUrl"
 import type { UpgradeTask } from "@/app/types/DownloadsOptions"
 import { ProgressRing } from "./ProgressRing"
 
@@ -142,7 +143,7 @@ function UpgradePopover({
 
 /** A row action: downloads a stream-only or transcript-only item. */
 export function UpgradeMediaButton({ row, onStarted }: { row: Item; onStarted?: OnStarted }) {
-  if (upgradeTargets(row.media_type).length === 0) return null
+  if (!isWebUrl(row.url) || upgradeTargets(row.media_type).length === 0) return null
 
   return (
     <UpgradePopover
@@ -258,7 +259,7 @@ export function UpgradeStatus({
  * download's progress in its place while it runs.
  */
 export function UpgradeMediaPageButton({ item, onStarted }: { item: Item; onStarted?: OnStarted }) {
-  if (upgradeTargets(item.media_type).length === 0) return null
+  if (!isWebUrl(item.url) || upgradeTargets(item.media_type).length === 0) return null
   const task = shownUpgradeTask(item)
 
   if (task && RUNNING.has(task.status)) {

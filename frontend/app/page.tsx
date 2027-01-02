@@ -52,6 +52,7 @@ import {
   ChevronUpIcon,
   DocumentTextIcon,
 } from "@heroicons/react/20/solid"
+import { isWebUrl } from "@/app/lib/webUrl"
 
 const INITIAL_SUBSCRIPTION_OPTIONS: SubscriptionOptionsType = {
   mode: "VIDEO",
@@ -589,7 +590,7 @@ export default function HomePage() {
                               />
                             </div>
                           )}
-                          {audioPlayer.url && (
+                          {audioPlayer.url && isWebUrl(audioPlayer.url) && (
                             <a
                               href={audioPlayer.url}
                               target="_blank"

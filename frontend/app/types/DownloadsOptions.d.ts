@@ -46,6 +46,7 @@ export type Download = {
   tags?: TagInfo[]
   /** The YouTube video id, null for another site: what an item with no file is cut from. */
   youtube_id?: string | null
+  needs_details?: boolean
   /** The download turning an item with no file into audio or video, while it runs. */
   upgrade_task?: UpgradeTask | null
 }

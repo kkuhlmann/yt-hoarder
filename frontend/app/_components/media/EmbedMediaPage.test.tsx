@@ -25,10 +25,20 @@ vi.mock("@/app/context/MediaPlayerContext", () => ({
 }))
 vi.mock("@/app/_components/transcript/YouTubeEmbed", () => ({ YouTubeEmbed: () => null }))
 vi.mock("@/app/_components/media/MediaPage", () => ({
-  MediaPage: ({ actions, children }: { actions?: ReactNode; children: ReactNode }) => (
+  // The button stands in for a click on a line of the transcript.
+  MediaPage: ({
+    actions,
+    children,
+    onSeek,
+  }: {
+    actions?: ReactNode
+    children: ReactNode
+    onSeek: (seconds: number) => void
+  }) => (
     <div>
       <header>{actions}</header>
       {children}
+      <button onClick={() => onSeek(30)}>a line</button>
     </div>
   ),
 }))
@@ -56,11 +66,16 @@ const { EmbedMediaPage } = await import("./EmbedMediaPage")
 
 const item = (
   youtubeId: string | null,
-  { mediaType = "STREAM", status = "COMPLETE" } = {}
+  {
+    mediaType = "STREAM",
+    status = "COMPLETE",
+    url = "https://www.youtube.com/watch?v=abc",
+    blocks = [] as TranscriptDocument["blocks"],
+  } = {}
 ): TranscriptDocument => ({
   media: {
     id: 1,
-    url: "https://www.youtube.com/watch?v=abc",
+    url,
     title: "A Talk",
     channel: "Lectures",
     media_type: mediaType,
@@ -77,13 +92,14 @@ const item = (
     transcript_task_progress: null,
   },
   youtube_id: youtubeId,
-  blocks: [],
+  blocks,
 })
 
 afterEach(() => {
   cleanup()
   offlineMode = false
   markUpgradeStarted.mockClear()
+  vi.restoreAllMocks()
 })
 
 describe("EmbedMediaPage opened from a row's scissors", () => {
@@ -150,5 +166,36 @@ describe("EmbedMediaPage's Download action", () => {
     render(<EmbedMediaPage target={{ mediaId: 1, seconds: null }} onReturn={vi.fn()} />)
 
     expect(screen.queryByText("changes this item")).toBeNull()
+  })
+})
+
+describe("EmbedMediaPage of a source it can't play", () => {
+  const openPage = (url: string) => {
+    doc = item(null, { mediaType: "TRANSCRIPT", url })
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    render(<EmbedMediaPage target={{ mediaId: 1, seconds: null }} onReturn={vi.fn()} />)
+    fireEvent.click(screen.getByText("a line"))
+    return open
+  }
+
+  it("opens a web source at the line that was clicked", () => {
+    const open = openPage("https://example.com/a")
+
+    expect(open).toHaveBeenCalledWith(
+      "https://example.com/a?t=30",
+      "_blank",
+      "noopener,noreferrer"
+    )
+    expect(screen.getByText(/Pick a passage to open it there/)).toBeTruthy()
+  })
+
+  it("opens nothing for an upload, and says its file is gone", () => {
+    const open = openPage("upload:3:9f2c")
+
+    expect(open).not.toHaveBeenCalled()
+    expect(
+      screen.getByText("The file of this upload was deleted. Only the transcript is kept.")
+    ).toBeTruthy()
+    expect(screen.queryByText(/can't be played here/)).toBeNull()
   })
 })

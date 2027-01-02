@@ -79,6 +79,13 @@ const timestampCell = (value: string | undefined) => (
   </span>
 )
 
+const needsDetailsMark = (row: Download) =>
+  !row.channel && row.needs_details ? (
+    <span className="text-status-warning" title="Uploaded without a channel">
+      needs details
+    </span>
+  ) : null
+
 const positionValue = (position: number) => (
   <span className="text-xs md:text-sm text-text-muted font-mono">{position}</span>
 )
@@ -185,11 +192,11 @@ export function buildDownloadColumns({
       label: "Channel",
       mobile: "meta",
       mobileOrder: 2,
-      renderMobile: (row) => row.channel,
+      renderMobile: (row) => needsDetailsMark(row) ?? row.channel,
       tdClassName: "max-w-[140px] md:max-w-[160px] lg:max-w-[200px]",
       render: (row) => (
         <span className={textCell} title={row.channel}>
-          {row.channel}
+          {needsDetailsMark(row) ?? row.channel}
         </span>
       ),
     },
