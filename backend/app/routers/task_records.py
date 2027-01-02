@@ -15,6 +15,7 @@ from orchestrator import orch
 from repositories import media_details as md_repo
 from repositories import settings as settings_repo
 from repositories import task_records as tr_repo
+from repositories import uploads as uploads_repo
 from repositories.errors import InvalidStateError, NotFoundError
 from schemas import (
     BulkCancelRequest,
@@ -357,6 +358,15 @@ async def revoke_task(
     # download aborts at its next progress tick via the cancel event.
     await orch.cancel(task_id)
 
+    if task_record.task_type == TaskType.MEDIA_CONVERSION:
+        await asyncio.to_thread(
+            uploads_repo.sync_end_conversion,
+            task_id,
+            TaskStatus.CANCELLED,
+            uploads_repo.CANCELLED_MESSAGE,
+        )
+        return _cancelled_response(task_id)
+
     # Update the TaskRecord status in the database
     try:
         await tr_repo.update_one(
@@ -411,10 +421,24 @@ async def revoke_task(
     # Mark downstream tasks as cancelled
     downstream_count = await tr_repo.mark_downstream_as_cancelled(task_id)
 
+    return _cancelled_response(
+        task_id,
+        downstream_tasks_cancelled=downstream_count,
+        files_deleted=files_deleted,
+        transcript_blocks_deleted=transcript_blocks_deleted,
+    )
+
+
+def _cancelled_response(
+    task_id: str,
+    downstream_tasks_cancelled: int = 0,
+    files_deleted: int = 0,
+    transcript_blocks_deleted: int = 0,
+) -> dict:
     return {
         'status': 'cancelled',
         'task_id': task_id,
-        'downstream_tasks_cancelled': downstream_count,
+        'downstream_tasks_cancelled': downstream_tasks_cancelled,
         'files_deleted': files_deleted,
         'transcript_blocks_deleted': transcript_blocks_deleted,
     }

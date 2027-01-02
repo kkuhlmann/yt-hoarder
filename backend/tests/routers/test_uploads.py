@@ -36,7 +36,6 @@ SINE = ('-f', 'lavfi', '-i', 'sine=frequency=440:duration=2')
 TEST_PICTURE = ('-f', 'lavfi', '-i', 'testsrc=duration=2:size=160x90:rate=10')
 H264 = ('-c:v', 'libx264', '-pix_fmt', 'yuv420p')
 NOT_MEDIA = 'not an audio or video file'
-NOT_YET = "can't be stored yet"
 
 
 def _ffmpeg(*args) -> None:
@@ -566,13 +565,16 @@ def test_two_identical_uploads_at_once_make_one_item(
 
 @requires_ffmpeg
 @pytest.mark.parametrize('sample', ['ogg', 'alac', 'adpcm', 'mkv', 'mov', 'mp3_video'])
-def test_other_real_media_is_refused_for_now(owner, samples, library, sample):
+def test_other_real_media_is_converted(owner, samples, library, sample):
     response = owner.put(samples[sample], name='show.mp3')
 
-    assert response.status_code == 415
-    assert NOT_YET in response.json()['detail']
-    assert _files(library) == []
-    assert _uploaded_rows() == []
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body['status'], body['reason'], body['title']) == ('converting', None, 'show')
+    [task] = _upload_tasks()
+    assert (task.task_id, task.status) == (body['task_id'], TaskStatus.QUEUED)
+    assert _files(library) == [f'audio/.uploads/{task.task_id}']
+    assert owner.status(body['media_details_id']).json()['status'] == 'converting'
 
 
 @requires_ffmpeg

@@ -6,8 +6,10 @@ paths:
   - "backend/app/services/uploads.py"
   - "backend/app/services/media_probe.py"
   - "backend/app/services/storage_quota.py"
+  - "backend/app/tasks/uploads.py"
   - "backend/tests/routers/test_upload_addresses.py"
   - "backend/tests/routers/test_uploads.py"
+  - "backend/tests/test_upload_conversion.py"
 ---
 
 # Uploaded files
@@ -35,6 +37,7 @@ about an item hangs on its `url`, so a made-up one needs no change to the table,
 
 | The user's row | Reason | `again=true` |
 |---|---|---|
+| a conversion of it waits or runs, whatever the row's status | `in_progress` | still skipped |
 | none, FAILED or CANCELLED | none: stored, in the same row if there is one | |
 | COMPLETE with a file they can see | `in_library` | still skipped |
 | DELETED, or COMPLETE but kept without its file (`TRANSCRIPT`, `STREAM`) | `deleted` | the file comes back in the same row, with its transcript |
@@ -50,8 +53,9 @@ about an item hangs on its `url`, so a made-up one needs no change to the table,
 ## Staging and the move into the library
 
 - **The body goes to `{audio_path}/.uploads/{uuid}`, and `staged_upload` removes it however the request
-  ends**, a hang-up included. What a crash leaves is swept daily by `cleanup_orphaned_upload_staging`,
-  by last write, so a slow upload is never old. The name has no `.part`, or
+  ends**, a hang-up included. A file to convert is renamed first, so that removal misses it (see
+  below). What a crash leaves is swept daily by `cleanup_orphaned_upload_staging`, by last write, so a
+  slow upload is never old. The name has no `.part`, or
   `cleanup_incomplete_downloads` could take it after an hour.
 - **The audio and video folders can be different mounts.** The file is copied to `.{uuid}.part` beside
   its destination first, so the transaction that holds the row's lock waits only for a rename.
@@ -66,8 +70,8 @@ about an item hangs on its `url`, so a made-up one needs no change to the table,
 ## What the file is (`services/media_probe.py`)
 
 - **The content decides, never the name.** `extension_if_kept` is the one place that says which formats
-  are stored as they are. The rest are 415.
-- **Every ffprobe and ffmpeg call on an upload needs both whitelists** (`_ONLY_THIS_FILE`). A playlist
+  are stored as they are. All other audio and video is converted; only what is neither gets 415.
+- **Every ffprobe and ffmpeg call on an upload needs both whitelists** (`ONLY_THIS_FILE`). A playlist
   or a concat script is a valid "media file" that names other files and addresses, and ffmpeg would
   open them as the server. The protocol list alone still allows local files. For the same reason the
   path is always given as `file:`.
@@ -76,7 +80,35 @@ about an item hangs on its `url`, so a made-up one needs no change to the table,
   browsers don't all play it.
 - **Never seek for an embedded cover.** With `-ss`, even `-ss 0`, ffmpeg drops an MP3's cover.
 
+## Converting what doesn't play everywhere (`tasks/uploads.py`)
+
+`sync_queue_conversion` writes the row and a QUEUED `MEDIA_CONVERSION` task, and `run_conversion_job`
+makes the item later through the same `_move_into_library` and `_make_item` as a file stored at once, so
+the two can't drift apart. How the job is cancelled, ended and resumed is in `orchestrator.md`.
+
+- **The `task_id` is the name of the staged file** (`conversion_source_path`), and everything else the
+  job stages starts with it. So nothing more is stored to resume a conversion, to clean up after one
+  (`delete_conversion_staging`), or to tell the daily sweep what is still needed, however old it is.
+- **The file is renamed before the commit** (`keep_source`), so there is never a task without its file.
+- **A row that was there before is not touched until the conversion succeeds**, only linked to the task
+  through `download_task_record_id`. A deleted item, or one kept as its transcript, is therefore left
+  as it was by a failure. Its `reason` is then still `deleted`, so sending the file again needs
+  `again=true` as before, while `GET /uploads/{id}` says `failed` or `cancelled`: it asks the linked
+  task first. Deleting the item removes that link (`stop_conversion`), or it would go on saying so.
+- **Streams are copied when they fit, each on its own**: H.264 and HEVC in 8-bit 4:2:0, and AAC. HEVC
+  counts because an MP4 with it is stored as it is; it needs the tag `hvc1`, without which iPhones
+  refuse it. `+genpts` is for AVI, whose H.264 has no timestamps to copy.
+- **Only the first video and the first sound are taken.** Browsers play no other, and iPhones add a
+  second sound track (`apac`) that ffmpeg can't read, which would fail the whole file.
+- **The thumbnail comes from the original**: the converted file has no cover. Size and duration come from
+  the converted file, since a recording made by a browser has no duration in it.
+- **Errors reach the user only as a `ConversionError`**, whose text is written for them. The cause is in
+  the log.
+
 ## Tests
+
+`test_upload_conversion.py` replaces the orchestrator's queue with `Jobs`, which runs a conversion
+through the real job wrapper when the test says so.
 
 `TestClient` hands over the whole body at once. A test of what happens *during* an upload, such as the
 limit or a hang-up, drives the app over raw ASGI (`_put_over_asgi`).

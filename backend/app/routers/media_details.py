@@ -42,6 +42,7 @@ from serializers import media_details_to_dto, serialize_media_details
 from services import in_place
 from services.embeddings import OnnxEmbedder
 from services.transcript import get_hybrid_search_results
+from services.uploads import stop_conversion
 from utils import get_model
 from ytdlp.files import delete_thumbnail
 from ytdlp.urls import youtube_video_id
@@ -609,6 +610,7 @@ async def _delete_one_media(
         return 'downgraded'
 
     if is_owner or is_admin:
+        await stop_conversion(media)
         # Only check for transfer when the OWNER deletes their own media.
         # Admin deleting someone else's media = force delete (authoritative).
         if (

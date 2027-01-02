@@ -16,6 +16,7 @@ from orchestrator import (
     CLIP_FROM_SOURCE_JOB,
     CLIP_JOB,
     CLIP_RETRY_POLICY,
+    CONVERSION_JOB,
     DEFAULT_LANE,
     DIRECT_DOWNLOAD_PIPELINE_JOB,
     DOWNLOAD_JOB,
@@ -31,6 +32,7 @@ from orchestrator import (
     TRANSCRIPT_JOB,
     TRANSCRIPT_RETRY_POLICY,
     ClipHooks,
+    ConversionHooks,
     DownloadHooks,
     JobDefinition,
     SpriteHooks,
@@ -51,6 +53,7 @@ def register_all_jobs() -> None:
         run_subscription_check,
         run_subscription_pipeline,
     )
+    from tasks.uploads import run_conversion_job
 
     register_job(
         JobDefinition(
@@ -96,6 +99,14 @@ def register_all_jobs() -> None:
     # transcript. The Tasks UI retry button re-dispatches deliberate cases instead.
     register_job(
         JobDefinition(name=SPRITES_JOB, fn=run_sprites_job, lane=ML_LANE, hooks_factory=SpriteHooks)
+    )
+    register_job(
+        JobDefinition(
+            name=CONVERSION_JOB,
+            fn=run_conversion_job,
+            lane=ML_LANE,
+            hooks_factory=ConversionHooks,
+        )
     )
 
     # Orchestration bodies: transient DB errors are retried in-thread with a

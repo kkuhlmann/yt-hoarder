@@ -10,7 +10,7 @@ from dependencies import get_upload_token
 from models import MediaType, TaskStatus
 from repositories import uploads as uploads_repo
 from repositories.access_tokens import ResolvedToken
-from repositories.uploads import KnownUpload, SkipReason
+from repositories.uploads import KnownUpload, SkipReason, StoreResult
 from services.storage_quota import StorageAllowance, get_storage_allowance
 from services.uploads import EMPTY_MESSAGE, UploadRequest, staged_upload, store_upload
 
@@ -22,7 +22,7 @@ class UploadIdentity(BaseModel):
 
 
 class UploadResult(BaseModel):
-    status: Literal['complete', 'skipped']
+    status: Literal['complete', 'converting', 'skipped']
     reason: SkipReason | None
     media_details_id: int
     task_id: str | None
@@ -97,10 +97,8 @@ async def get_upload_status(
 
 
 def _status_name(known: KnownUpload) -> str:
-    if known.media.status == TaskStatus.FAILED:
-        return 'failed'
-    if known.media.status == TaskStatus.CANCELLED:
-        return 'cancelled'
+    if known.reason != SkipReason.IN_PROGRESS and known.unsuccessful_status is not None:
+        return known.unsuccessful_status.value.lower()
     return {
         SkipReason.IN_LIBRARY: 'complete',
         SkipReason.IN_PROGRESS: 'converting',
@@ -116,7 +114,7 @@ def _status_name(known: KnownUpload) -> str:
         200: {'model': UploadResult, 'description': 'Skipped: this file was uploaded before'},
         400: {'description': 'The file is empty'},
         403: {'description': 'The storage limit is reached, or the file goes over it'},
-        415: {'description': "Not audio or video, or a format that can't be stored yet"},
+        415: {'description': 'Not audio or video'},
         507: {'description': "The server's disk is full"},
     },
 )
@@ -134,6 +132,9 @@ async def upload_media(
     The body is the file itself, not a form, so `curl -T show.mp3 https://host/api/uploads/`
     works. Without a `title` the file name becomes it. A file this user has uploaded before
     is skipped; `again=true` brings back one they deleted.
+
+    A format that doesn't play in every browser answers `converting` and is converted in the
+    background. `GET /uploads/{media_details_id}` says how that goes.
     """
     user_id = resolved.user.id
     allowance = await get_storage_allowance(user_id)
@@ -152,15 +153,22 @@ async def upload_media(
 
     if result.skip_reason is not None:
         response.status_code = status.HTTP_200_OK
+    item = result.task or result.media
     return UploadResult(
-        status='complete' if result.skip_reason is None else 'skipped',
+        status=_result_status(result),
         reason=result.skip_reason,
         media_details_id=result.media.id,
         task_id=result.task_id,
-        title=result.media.title,
-        channel=result.media.channel,
-        media_type=result.media.media_type,
+        title=item.title,
+        channel=item.channel,
+        media_type=item.media_type,
     )
+
+
+def _result_status(result: StoreResult) -> str:
+    if result.skip_reason is not None:
+        return 'skipped'
+    return 'complete' if result.task.status == TaskStatus.COMPLETE else 'converting'
 
 
 def _check_announced_size(content_length: str | None, allowance: StorageAllowance) -> None:
