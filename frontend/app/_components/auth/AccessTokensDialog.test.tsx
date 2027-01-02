@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { apiUrl } from "@/app/lib/api"
+import {
+  uploadCommand,
+  uploadScriptCommand,
+  uploadUrl,
+  uploadWithTranscriptCommand,
+} from "@/app/lib/uploadConnection"
 
 const get = vi.fn()
 const post = vi.fn()
@@ -154,12 +161,29 @@ describe("AccessTokensDialog", () => {
     expect(screen.queryByText(/claude mcp add/)).toBeNull()
   })
 
-  it("offers only extension tokens while MCP is disabled", async () => {
+  it("offers three kinds of token while MCP is enabled", async () => {
+    render(<AccessTokensDialog open onOpenChange={vi.fn()} mcpEnabled />)
+    await screen.findByText("laptop")
+
+    expect(screen.getAllByRole("radio").map((radio) => radio.textContent)).toEqual([
+      "AI agent (MCP)",
+      "Browser extension",
+      "Upload script",
+    ])
+  })
+
+  it("offers no MCP tokens while MCP is disabled, and makes an extension token unasked", async () => {
     post.mockResolvedValue({ data: { ...TOKEN, id: 2, scope: "extension", token: "ytdlh_secret" } })
     render(<AccessTokensDialog open onOpenChange={vi.fn()} mcpEnabled={false} />)
     await screen.findByText("laptop")
 
-    expect(screen.queryByRole("radiogroup", { name: "Token type" })).toBeNull()
+    expect(screen.getAllByRole("radio").map((radio) => radio.textContent)).toEqual([
+      "Browser extension",
+      "Upload script",
+    ])
+    expect(
+      screen.getByRole("radio", { name: "Browser extension" }).getAttribute("aria-checked")
+    ).toBe("true")
     fireEvent.change(screen.getByPlaceholderText(/Name/), { target: { value: "firefox" } })
     fireEvent.click(screen.getByRole("button", { name: "Create" }))
 
@@ -170,6 +194,53 @@ describe("AccessTokensDialog", () => {
         scope: "extension",
       })
     )
+  })
+
+  it.each([true, false])(
+    "creates an upload token and shows the ready commands (mcpEnabled: %s)",
+    async (mcpEnabled) => {
+      post.mockResolvedValue({
+        data: { ...TOKEN, id: 2, name: "podcasts", scope: "upload", token: "ytdlh_secret" },
+      })
+      render(<AccessTokensDialog open onOpenChange={vi.fn()} mcpEnabled={mcpEnabled} />)
+      await screen.findByText("laptop")
+      const url = uploadUrl(apiUrl("/uploads"), window.location.origin)
+
+      fireEvent.click(screen.getByRole("radio", { name: "Upload script" }))
+      expect(screen.getByText("Upload address")).toBeDefined()
+      expect(screen.getByText(url)).toBeDefined()
+      fireEvent.change(screen.getByPlaceholderText("Name, e.g. podcast-upload"), {
+        target: { value: "podcasts" },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "Create" }))
+
+      expect(await screen.findByText("ytdlh_secret")).toBeDefined()
+      expect(post).toHaveBeenCalledWith(expect.any(String), {
+        name: "podcasts",
+        expires_in_days: null,
+        scope: "upload",
+      })
+      const rows = {
+        Token: "ytdlh_secret",
+        "Upload one file": uploadCommand(url, "ytdlh_secret"),
+        "Upload one file with a transcript": uploadWithTranscriptCommand(url, "ytdlh_secret"),
+        "Upload a folder with the script": uploadScriptCommand(url, "ytdlh_secret"),
+      }
+      for (const [label, value] of Object.entries(rows)) {
+        const row = screen.getByText(label).parentElement
+        expect(row?.querySelector("code")?.textContent).toBe(value)
+      }
+      expect(screen.getByText(/no transcript is made/)).toBeDefined()
+      expect(screen.queryByText(/claude mcp add/)).toBeNull()
+    }
+  )
+
+  it("lists an upload token with its badge", async () => {
+    get.mockResolvedValue({ data: [{ ...TOKEN, name: "podcasts", scope: "upload" }] })
+    render(<AccessTokensDialog open onOpenChange={vi.fn()} mcpEnabled />)
+    await screen.findByText("podcasts")
+
+    expect(screen.getByText("upload")).toBeDefined()
   })
 
   it("does not revoke when the confirmation is declined", async () => {
