@@ -10,11 +10,13 @@ from datetime import timedelta
 from logger import logger
 from models import TaskRecord
 from orchestrator import JobCancelled, JobContext
+from orchestrator.recovery import find_chained_queued_transcript
 from orchestrator.retry import TRANSIENT_DB_ERRORS
 from progress_publisher import publish_progress
 from repositories import task_records as tr_repo
 from repositories import uploads as uploads_repo
 from repositories.uploads import CONVERSION_BROKE_OFF_MESSAGE, CONVERTING_MESSAGE
+from serializers import media_details_to_dto, serialize_media_details
 from services.media_probe import ONLY_THIS_FILE, MediaProbe, probe_media
 from services.uploads import DISK_FULL_MESSAGE, store_converted
 from tasks.ffmpeg import run_ffmpeg_cancellable
@@ -75,7 +77,8 @@ def _convert_and_store(ctx: JobContext, task: TaskRecord) -> dict:
         msg = f'Conversion {ctx.task_id} was cancelled while it ended'
         raise JobCancelled(msg)
     delete_conversion_staging(ctx.task_id)
-    return {'media_details_id': result.media.id, 'file_path': result.media.file_path}
+    ctx.skip_downstream = find_chained_queued_transcript(ctx.task_id) is None
+    return serialize_media_details(media_details_to_dto(result.media))
 
 
 def _run_ffmpeg(ctx: JobContext, source: str, probe: MediaProbe, dest: str) -> None:

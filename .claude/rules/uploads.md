@@ -9,6 +9,7 @@ paths:
   - "backend/app/tasks/uploads.py"
   - "backend/tests/routers/test_upload_addresses.py"
   - "backend/tests/routers/test_uploads.py"
+  - "backend/tests/routers/test_upload_transcripts.py"
   - "backend/tests/test_upload_conversion.py"
 ---
 
@@ -66,6 +67,25 @@ about an item hangs on its `url`, so a made-up one needs no change to the table,
 - **The storage limit is checked three times**: against `Content-Length` before a byte is read, while
   receiving, since that header can be missing, and before storing, since another upload may have landed
   in between.
+
+## Transcripts
+
+`PUT /uploads/{filename}?transcript=true` asks for one. Without it none is made: Whisper takes long,
+and a script that sends 100 files would block the `ml` lane.
+
+- **The transcript's task is written in the same transaction as the upload**, so a restart can't lose
+  it. A file stored at once submits it right away, without `fetch_captions`: an `upload:` address has
+  none, and `_fetch_captions_if_missing` asks nothing for one, whoever set the flag.
+- **Behind a conversion it is the job's `downstream`**, which `build_conversion_spec` attaches from the
+  task's `upstream_task_ids`, both on upload and after a restart.
+- **`sync_end_conversion` ends it with the conversion**, in the same transaction: `UPSTREAM_FAILED`
+  behind a failure, `CANCELLED` behind a cancel. A transcript cancelled on its own while it waits is
+  not run. One that fails leaves the item in the library.
+- **None is made for a skipped file**, since an upload token only adds things, nor for an item that
+  has a transcript or one on the way (`again=true` on a kept transcript).
+- **The field `transcript`** of `PUT` and `GET /uploads/{media_details_id}` is the item's own, asked for
+  by this upload or not: `queued`, `running`, `complete`, `failed`, `cancelled` or null. A skipped
+  `PUT` answers null.
 
 ## What the file is (`services/media_probe.py`)
 
