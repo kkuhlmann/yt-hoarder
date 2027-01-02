@@ -184,6 +184,14 @@ class TestRunTranscriptJob:
         fetch.assert_not_called()
         create.assert_called_once()
 
+    def test_asks_nothing_for_an_uploaded_file(self, job, media_file):
+        fetch, create = job
+
+        self._run(self._payload(media_file, url='upload:1:' + 'a' * 64))
+
+        fetch.assert_not_called()
+        create.assert_called_once()
+
     def test_skips_the_fetch_when_whisper_is_forced(self, job, media_file, app_settings):
         fetch, _ = job
         app_settings.force_whisper_transcription = True

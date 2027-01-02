@@ -11,6 +11,7 @@ from services.transcript import (
     create_transcript_blocks,
     update_progress,
 )
+from upload_urls import is_upload_url
 from utils import load_embedding_model
 from ytdlp.captions import fetch_captions_beside
 from ytdlp.cookies import cookie_session
@@ -25,7 +26,8 @@ def _fetch_captions_if_missing(ctx: JobContext, media_details: MediaDetails) -> 
     """
     file_path = media_details.file_path
     if (
-        media_details.media_type not in LIBRARY_MEDIA_TYPES
+        is_upload_url(media_details.url)
+        or media_details.media_type not in LIBRARY_MEDIA_TYPES
         or not file_path
         or not os.path.isfile(file_path)
         or find_subtitle_file(file_path)
