@@ -1,4 +1,4 @@
-"""Shared ffmpeg subprocess execution for job bodies (clips, sprites)."""
+"""Shared ffmpeg subprocess execution for job bodies (clips, sprites, upload conversions)."""
 
 import os
 import signal

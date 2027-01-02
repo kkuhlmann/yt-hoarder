@@ -22,6 +22,7 @@ from ytdlp.files import find_staged_audio, transcript_staging_base
 from ytdlp.subtitles import find_subtitle_file
 
 from ..errors import InvalidStateError, NotFoundError
+from ..uploads import UPLOAD_GONE_MESSAGE
 from .crud import DIRECT_DOWNLOAD_PRIORITY, SUBSCRIPTION_DOWNLOAD_PRIORITY, get_task_by_id
 from .statements import mark_downstream_stmt
 from .sync_ops import sync_get_next_queue_sequence, sync_update_one
@@ -370,6 +371,9 @@ async def _validate_task_for_retry(session, task_id: str) -> TaskRecord:
     if not task_record:
         msg = f'Task with task_id {task_id} not found'
         raise NotFoundError(msg)
+
+    if task_record.task_type == TaskType.MEDIA_CONVERSION:
+        raise InvalidStateError(UPLOAD_GONE_MESSAGE)
 
     if task_record.status not in RETRYABLE_STATUSES:
         msg = (

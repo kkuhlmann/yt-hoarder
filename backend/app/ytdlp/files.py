@@ -29,6 +29,17 @@ def upload_staging_dir() -> str:
     return os.path.join(settings.storage.audio_path, UPLOAD_STAGING_DIRNAME)
 
 
+def conversion_source_path(task_id: str) -> str:
+    """The uploaded file a conversion task reads. All else the task stages starts with this path."""
+    return os.path.join(upload_staging_dir(), task_id)
+
+
+def delete_conversion_staging(task_id: str) -> None:
+    for path in glob.glob(f'{glob.escape(conversion_source_path(task_id))}*'):
+        with contextlib.suppress(OSError):
+            os.remove(path)
+
+
 def transcript_staging_base(url: str) -> str:
     """Extensionless path that every staged file of a transcript-only item starts with.
 

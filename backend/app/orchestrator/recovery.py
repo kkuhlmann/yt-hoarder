@@ -10,6 +10,7 @@ retry endpoint uses (repositories/task_records/retry.py), just synchronous.
 """
 
 import asyncio
+import os
 from datetime import timedelta
 
 from sqlalchemy import and_, text
@@ -21,6 +22,7 @@ from logger import logger
 from models import MediaDetails, TaskRecord, TaskStatus, TaskType, utc_now
 from progress_publisher import publish_status_change
 from repositories import task_records as tr_repo
+from repositories import uploads as uploads_repo
 from repositories.download_jobs import pick_download_job
 from serializers import (
     download_job_to_dto,
@@ -28,8 +30,16 @@ from serializers import (
     serialize_download_job,
     serialize_media_details,
 )
+from ytdlp.files import conversion_source_path
 
-from .jobs import DOWNLOAD_JOB, POPULATE_JOB, SPRITES_JOB, TRANSCRIPT_JOB, JobSpec
+from .jobs import (
+    CONVERSION_JOB,
+    DOWNLOAD_JOB,
+    POPULATE_JOB,
+    SPRITES_JOB,
+    TRANSCRIPT_JOB,
+    JobSpec,
+)
 from .retry import TRANSCRIPT_RETRY_POLICY
 
 RETRY_SCAN_INTERVAL_SECONDS = 20.0
@@ -123,16 +133,6 @@ def find_chained_queued_transcript(download_task_id: str) -> TaskRecord | None:
 
 def build_download_spec(record: TaskRecord, payload: dict) -> JobSpec:
     """JobSpec for a download TaskRecord, with its chained transcript attached."""
-    downstream = None
-    transcript = find_chained_queued_transcript(record.task_id)
-    if transcript is not None:
-        downstream = JobSpec(
-            job_name=TRANSCRIPT_JOB,
-            task_id=transcript.task_id,
-            priority=transcript.priority if transcript.priority is not None else 5,
-            queue_sequence=transcript.queue_sequence,
-            user_id=transcript.user_id,
-        )
     return JobSpec(
         job_name=DOWNLOAD_JOB,
         args=(payload,),
@@ -140,7 +140,20 @@ def build_download_spec(record: TaskRecord, payload: dict) -> JobSpec:
         priority=record.priority if record.priority is not None else 5,
         queue_sequence=record.queue_sequence,
         user_id=record.user_id,
-        downstream=downstream,
+        downstream=_chained_transcript_spec(record.task_id),
+    )
+
+
+def _chained_transcript_spec(upstream_task_id: str) -> JobSpec | None:
+    transcript = find_chained_queued_transcript(upstream_task_id)
+    if transcript is None:
+        return None
+    return JobSpec(
+        job_name=TRANSCRIPT_JOB,
+        task_id=transcript.task_id,
+        priority=transcript.priority if transcript.priority is not None else 5,
+        queue_sequence=transcript.queue_sequence,
+        user_id=transcript.user_id,
     )
 
 
@@ -183,6 +196,18 @@ def build_sprites_spec(record: TaskRecord, payload: dict) -> JobSpec:
     )
 
 
+def build_conversion_spec(record: TaskRecord) -> JobSpec:
+    return JobSpec(
+        job_name=CONVERSION_JOB,
+        args=({'user_id': record.user_id},),
+        task_id=record.task_id,
+        priority=record.priority,
+        queue_sequence=record.queue_sequence,
+        user_id=record.user_id,
+        downstream=_chained_transcript_spec(record.task_id),
+    )
+
+
 # ---------------------------------------------------------------- recovery
 
 
@@ -216,13 +241,33 @@ def _mark_unrecoverable(record: TaskRecord, message: str) -> None:
 
 
 def _cancel_on_purge(record: TaskRecord) -> None:
+    message = 'Cleared on startup (tasks.purge_on_startup)'
+    if record.task_type == TaskType.MEDIA_CONVERSION:
+        uploads_repo.sync_end_conversion(record.task_id, TaskStatus.CANCELLED, message)
+        return
     tr_repo.sync_update_one(
-        record.task_id,
-        {
-            'status': TaskStatus.CANCELLED,
-            'status_message': 'Cleared on startup (tasks.purge_on_startup)',
-        },
+        record.task_id, {'status': TaskStatus.CANCELLED, 'status_message': message}
     )
+
+
+def _resume_conversion(orch, record: TaskRecord) -> JobSpec | None:
+    if not os.path.isfile(conversion_source_path(record.task_id)):
+        uploads_repo.sync_end_conversion(
+            record.task_id, TaskStatus.FAILED, uploads_repo.UPLOAD_GONE_MESSAGE
+        )
+        return None
+    if record.status == TaskStatus.IN_PROGRESS:
+        tr_repo.sync_update_one(
+            record.task_id,
+            {
+                'status': TaskStatus.QUEUED,
+                'status_message': 'Resumed after restart',
+                'percent_complete': 0,
+            },
+        )
+    spec = build_conversion_spec(record)
+    orch.submit_from_thread(spec)
+    return spec
 
 
 def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — one pass over every resumable TaskRecord status; the branches are the status matrix
@@ -237,7 +282,7 @@ def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — o
     - DOWNLOAD QUEUED / IN_PROGRESS / POSTPROCESSING → re-enqueued (yt-dlp
       resumes .part files); interrupted rows are reset to QUEUED first.
     - TRANSCRIPT QUEUED (upstream complete/absent) → re-enqueued standalone;
-      chained-QUEUED transcripts ride along as their download's downstream.
+      chained-QUEUED transcripts ride along as their download's or conversion's downstream.
     - TRANSCRIPT IN_PROGRESS → partial blocks deleted, re-enqueued with
       retry_count+1 (FAILED past the transcript retry policy).
     - CLIP QUEUED / IN_PROGRESS → FAILED (quick, user-interactive jobs; the UI
@@ -246,6 +291,8 @@ def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — o
       output is deleted first), unless its download hasn't completed — those are
       chain rows awaiting DownloadHooks.on_success. Nothing else would ever
       retrigger a sprite job, so a dropped one means no scrub previews, ever.
+    - CONVERSION QUEUED / IN_PROGRESS → re-enqueued from the start, or FAILED if its staged
+      file is gone.
     - RETRY rows → left for the retry scheduler (next_retry_at drives them).
     - NOT_READY placeholders → untouched.
     """
@@ -305,7 +352,7 @@ def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — o
 
         elif record.task_type == TaskType.TRANSCRIPT_GENERATION:
             if record.task_id in chained_transcript_ids:
-                continue  # rides along as its download's downstream
+                continue  # rides along as its upstream's downstream
             if record.status == TaskStatus.QUEUED and _upstream_still_pending(record):
                 # Upstream download wasn't recoverable as a chain head (e.g. it
                 # is in RETRY) — leave the transcript queued; it re-dispatches
@@ -366,6 +413,12 @@ def run_startup_recovery(orch, purge: bool = False) -> dict:  # noqa: C901 — o
                 tr_repo.sync_update_one(record.task_id, {'queue_sequence': record.queue_sequence})
             orch.submit_from_thread(build_sprites_spec(record, payload))
             stats['resumed'] += 1
+
+        elif record.task_type == TaskType.MEDIA_CONVERSION:
+            spec = _resume_conversion(orch, record)
+            if spec is not None and spec.downstream is not None:
+                chained_transcript_ids.add(spec.downstream.task_id)
+            stats['resumed' if spec else 'failed'] += 1
 
         else:
             _mark_unrecoverable(record, 'Interrupted by restart')
@@ -484,13 +537,17 @@ def reap_stranded_records(active_task_ids: set[str], grace: float = STRANDED_GRA
     Sync — called via asyncio.to_thread with a set snapshotted on the loop.
     """
     count = 0
-    message = 'Task ended without reporting a final status'
     for record in _find_stranded_records(active_task_ids, grace):
         try:
-            tr_repo.sync_update_one(
-                record.task_id, {'status': TaskStatus.FAILED, 'status_message': message}
-            )
-            tr_repo.sync_mark_downstream_as_failed(record.task_id)
+            message = 'Task ended without reporting a final status'
+            if record.task_type == TaskType.MEDIA_CONVERSION:
+                message = uploads_repo.CONVERSION_BROKE_OFF_MESSAGE
+                uploads_repo.sync_end_conversion(record.task_id, TaskStatus.FAILED, message)
+            else:
+                tr_repo.sync_update_one(
+                    record.task_id, {'status': TaskStatus.FAILED, 'status_message': message}
+                )
+                tr_repo.sync_mark_downstream_as_failed(record.task_id)
             publish_status_change(
                 record.task_id, TaskStatus.FAILED.value, message, user_id=record.user_id
             )

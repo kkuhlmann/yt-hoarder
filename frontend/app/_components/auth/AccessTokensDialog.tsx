@@ -8,6 +8,12 @@ import { apiUrl, errorMessage } from "@/app/lib/api"
 import { copyToClipboard } from "@/app/lib/clipboard"
 import { extensionServerUrl } from "@/app/lib/extensionConnection"
 import { claudeCodeCommand, mcpServerUrl, mcpServersJson } from "@/app/lib/mcpConnection"
+import {
+  uploadCommand,
+  uploadScriptCommand,
+  uploadUrl,
+  uploadWithTranscriptCommand,
+} from "@/app/lib/uploadConnection"
 import { useFetchEffect } from "@/app/_hooks/useFetchEffect"
 import { formatDate, formatRelativeTime } from "@/app/utils"
 import { cn } from "@/lib/utils"
@@ -24,7 +30,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LoadingSpinner } from "../LoadingSpinner"
 
-export type TokenScope = "mcp" | "extension"
+export type TokenScope = "mcp" | "extension" | "upload"
 
 export type AccessToken = {
   id: number
@@ -49,6 +55,7 @@ const EXPIRY_CHOICES: { label: string; days: number | null }[] = [
 const SCOPES: Record<TokenScope, { choice: string; badge: string; placeholder: string }> = {
   mcp: { choice: "AI agent (MCP)", badge: "MCP", placeholder: "Name, e.g. laptop-claude" },
   extension: { choice: "Browser extension", badge: "extension", placeholder: "Name, e.g. firefox-laptop" },
+  upload: { choice: "Upload script", badge: "upload", placeholder: "Name, e.g. podcast-upload" },
 }
 
 const STATUS_LABEL: Record<AccessToken["status"], { label: string; title: string }> = {
@@ -98,9 +105,10 @@ type AccessTokensDialogProps = {
 }
 
 /**
- * Personal access tokens, of two scopes: MCP, which lets the user's own AI agent
- * (Claude Code, LM Studio, Cursor…) search their transcripts as them, and the browser
- * extension's, which can only add downloads and subscriptions.
+ * Personal access tokens, of three scopes: MCP, which lets the user's own AI agent
+ * (Claude Code, LM Studio, Cursor…) search their transcripts as them, the browser
+ * extension's, which can only add downloads and subscriptions, and the upload scripts',
+ * which can only upload.
  *
  * Opened from the account menu rather than Settings: Settings is admin-only, and every
  * approved user can create tokens for themselves.
@@ -112,7 +120,10 @@ export function AccessTokensDialog({ open, onOpenChange, mcpEnabled }: AccessTok
   const [expiryDays, setExpiryDays] = useState<number | null>(null)
   const [isCreating, setIsCreating] = useState(false)
   const [created, setCreated] = useState<CreatedToken | null>(null)
-  const scope: TokenScope = mcpEnabled ? chosenScope : "extension"
+  const offeredScopes = (Object.keys(SCOPES) as TokenScope[]).filter(
+    (value) => mcpEnabled || value !== "mcp"
+  )
+  const scope: TokenScope = offeredScopes.includes(chosenScope) ? chosenScope : "extension"
 
   const loadTokens = useCallback(async (signal: AbortSignal) => {
     try {
@@ -130,6 +141,12 @@ export function AccessTokensDialog({ open, onOpenChange, mcpEnabled }: AccessTok
   const origin = typeof window === "undefined" ? "" : window.location.origin
   const mcpUrl = origin && mcpServerUrl(apiUrl("/mcp"), origin)
   const extensionUrl = origin && extensionServerUrl(apiUrl(""), origin)
+  const uploadsUrl = origin && uploadUrl(apiUrl("/uploads"), origin)
+  const addressRows: Record<TokenScope, { label: string; value: string }> = {
+    mcp: { label: "MCP server URL", value: mcpUrl },
+    extension: { label: "Server URL", value: extensionUrl },
+    upload: { label: "Upload address", value: uploadsUrl },
+  }
 
   const close = () => {
     onOpenChange(false)
@@ -183,8 +200,8 @@ export function AccessTokensDialog({ open, onOpenChange, mcpEnabled }: AccessTok
             {created
               ? "Shown once. Copy it now; it can't be displayed again."
               : mcpEnabled
-                ? "Let your own AI agent (Claude Code, LM Studio, Cursor…) search your transcripts, or the YT-Hoarder browser extension add downloads and subscriptions. A token acts as you; an extension token can only add things."
-                : "Let the YT-Hoarder browser extension add downloads and subscriptions as you. An extension token can only add things: it can't read or delete anything."}
+                ? "Let your own AI agent (Claude Code, LM Studio, Cursor…) search your transcripts, the YT-Hoarder browser extension add downloads and subscriptions, or a script upload your own files. A token acts as you; an extension token can only add things, and an upload token can only upload."
+                : "Let the YT-Hoarder browser extension add downloads and subscriptions, or a script upload your own files, as you. An extension token can only add things: it can't read or delete anything. An upload token can only upload."}
           </DialogDescription>
         </DialogHeader>
 
@@ -196,6 +213,28 @@ export function AccessTokensDialog({ open, onOpenChange, mcpEnabled }: AccessTok
               Paste both into the extension&apos;s settings. It keeps the token in your browser
               profile, so revoke it here if that profile is shared or lost. Changing your password
               also revokes every token.
+            </p>
+          </div>
+        ) : created?.scope === "upload" ? (
+          <div className="space-y-4 py-2">
+            <CopyRow label="Token" value={created.token} />
+            <CopyRow label="Upload one file" value={uploadCommand(uploadsUrl, created.token)} />
+            <CopyRow
+              label="Upload one file with a transcript"
+              value={uploadWithTranscriptCommand(uploadsUrl, created.token)}
+            />
+            <CopyRow
+              label="Upload a folder with the script"
+              value={uploadScriptCommand(uploadsUrl, created.token)}
+              multiline
+            />
+            <p className="text-xs text-text-muted">
+              Without <code className="font-mono">transcript=true</code> (or{" "}
+              <code className="font-mono">--transcript</code> in the script) no transcript is made.
+              You can start one later in the app. The script is{" "}
+              <code className="font-mono">scripts/upload_media.py</code> in the YT-Hoarder
+              repository, and <code className="font-mono">docs/UPLOADS.md</code> there lists every
+              option. Changing your password also revokes every token.
             </p>
           </div>
         ) : created ? (
@@ -215,29 +254,24 @@ export function AccessTokensDialog({ open, onOpenChange, mcpEnabled }: AccessTok
           </div>
         ) : (
           <div className="space-y-5 py-2">
-            {mcpEnabled && (
-              <div className="flex gap-2" role="radiogroup" aria-label="Token type">
-                {(Object.keys(SCOPES) as TokenScope[]).map((value) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={scope === value}
-                    variant={scope === value ? "matrix" : "outline"}
-                    size="sm"
-                    onClick={() => setChosenScope(value)}
-                    className="flex-1"
-                  >
-                    {SCOPES[value].choice}
-                  </Button>
-                ))}
-              </div>
-            )}
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Token type">
+              {offeredScopes.map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={scope === value}
+                  variant={scope === value ? "matrix" : "outline"}
+                  size="sm"
+                  onClick={() => setChosenScope(value)}
+                  className="flex-1"
+                >
+                  {SCOPES[value].choice}
+                </Button>
+              ))}
+            </div>
 
-            <CopyRow
-              label={scope === "mcp" ? "MCP server URL" : "Server URL"}
-              value={scope === "mcp" ? mcpUrl : extensionUrl}
-            />
+            <CopyRow {...addressRows[scope]} />
 
             <div className="space-y-2">
               <div className="text-xs font-mono text-text-muted">New token</div>

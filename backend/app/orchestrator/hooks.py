@@ -13,6 +13,7 @@ from progress_publisher import publish_status_change
 from repositories import clips as clips_repo
 from repositories import media_details as md_repo
 from repositories import task_records as tr_repo
+from repositories import uploads as uploads_repo
 from services.cleanup import cleanup_task_files, delete_file
 from ytdlp.files import (
     delete_transcript_staging,
@@ -439,3 +440,28 @@ class SpriteHooks(StatusHooks):
         from tasks.sprites import delete_partial_sprite_output
 
         delete_partial_sprite_output(args[0].get('media_details_id'))
+
+
+class ConversionHooks(NullHooks):
+    """Task and item change together, and only while the conversion has not ended: a cancel
+    from outside ends it before its job stops. The job itself writes COMPLETE.
+    """
+
+    def _publish(self, task_id, args, status, message):
+        publish_status_change(task_id, status.value, message, user_id=args[0].get('user_id'))
+
+    def before_start(self, task_id, args, kwargs):
+        if uploads_repo.sync_start_conversion(task_id):
+            self._publish(task_id, args, TaskStatus.IN_PROGRESS, uploads_repo.CONVERTING_MESSAGE)
+
+    def on_failure(self, exc, task_id, args, kwargs, einfo=None):
+        message = error_message(exc)
+        if uploads_repo.sync_end_conversion(
+            task_id, TaskStatus.FAILED, message, classify_error(exc)
+        ):
+            self._publish(task_id, args, TaskStatus.FAILED, message)
+
+    def on_cancel(self, task_id, args):
+        uploads_repo.sync_end_conversion(
+            task_id, TaskStatus.CANCELLED, uploads_repo.CANCELLED_MESSAGE
+        )
